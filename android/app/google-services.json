@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "242876480964",
+    "project_id": "notify-sync-9e041",
+    "storage_bucket": "notify-sync-9e041.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:242876480964:android:1b1193549665f9a668f891",
+        "android_client_info": {
+          "package_name": "com.batman.notify_sync"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "242876480964-ccuc14ce1hf3ua35uv4ni5e2e2u3aqhn.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.batman.notify_sync",
+            "certificate_hash": "5715244d0dd7c1543ea6114317d39f000b3c1b16"
+          }
+        },
+        {
+          "client_id": "242876480964-2hj2risghqp50um3rjcd4qspgll4da9n.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB4AEyawcmzmqS4HJP3ciJboZGruzB32YY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "242876480964-2hj2risghqp50um3rjcd4qspgll4da9n.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
