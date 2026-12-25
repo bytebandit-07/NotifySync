@@ -1,0 +1,420 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:notify_sync/models/pair_models.dart';
+import 'package:notify_sync/services/crypto_service.dart';
+import 'package:notify_sync/services/settings_repository.dart';
+import 'package:uuid/uuid.dart';
+
+class PairingService {
+  PairingService({
+    required CryptoService cryptoService,
+    required SettingsRepository settingsRepository,
+  })  : _crypto = cryptoService,
+        _settings = settingsRepository;
+
+  final CryptoService _crypto;
+  final SettingsRepository _settings;
+  final Uuid _uuid = const Uuid();
+  final Random _random = Random.secure();
+  final StreamController<PairSession?> _sessionController =
+      StreamController<PairSession?>.broadcast();
+
+  bool get _firebaseReady => Firebase.apps.isNotEmpty;
+
+  FirebaseAuth get _auth => FirebaseAuth.instance;
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
+
+  Future<String> ensureSignedIn() async {
+    if (!_firebaseReady) {
+      throw StateError(
+        'Firebase is not configured yet. Add google-services.json and restart the app.',
+      );
+    }
+    final existing = _auth.currentUser;
+    if (existing != null) return existing.uid;
+    final cred = await _auth.signInAnonymously();
+    final uid = cred.user?.uid;
+    if (uid == null) {
+      throw StateError('Unable to create anonymous session.');
+    }
+    return uid;
+  }
+
+  Future<String?> _getFcmTokenSafe() async {
+    try {
+      if (!_firebaseReady) return null;
+      return await FirebaseMessaging.instance.getToken();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _generateManualCode() {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final chars = List<String>.generate(
+      8,
+      (_) => alphabet[_random.nextInt(alphabet.length)],
+    );
+    return '${chars.sublist(0, 4).join()}-${chars.sublist(4).join()}';
+  }
+
+  Future<PairingInvite> createPairingInvite({
+    required String deviceName,
+  }) async {
+    final uid = await ensureSignedIn();
+    final pairId = _uuid.v4();
+    final manualCode = _generateManualCode();
+    final normalizedCode = manualCode.replaceAll('-', '').toUpperCase();
+    final roomKey = await _crypto.generateRoomKeyBase64();
+    final salt = _crypto.generateSaltBase64();
+    final wrappedKey = await _crypto.wrapKeyWithManualCode(
+      roomKey,
+      normalizedCode,
+      salt,
+    );
+    final expiresAt = DateTime.now().add(const Duration(minutes: 10));
+    final fcmToken = await _getFcmTokenSafe();
+    final now = DateTime.now();
+
+    final pairRef = _db.collection('pairs').doc(pairId);
+    await pairRef.set({
+      'pairId': pairId,
+      'createdBy': uid,
+      'memberIds': [uid],
+      'createdAt': FieldValue.serverTimestamp(),
+      'active': true,
+    });
+
+    await pairRef.collection('devices').doc(uid).set({
+      'deviceId': uid,
+      'deviceName': deviceName.trim().isEmpty ? 'My Phone' : deviceName.trim(),
+      'platform': 'android',
+      'fcmToken': fcmToken,
+      'isOnline': true,
+      'remoteMuted': false,
+      'lastSeen': FieldValue.serverTimestamp(),
+    });
+
+    await _db.collection('pairing_invites').doc(normalizedCode).set({
+      'pairId': pairId,
+      'hostUid': uid,
+      'wrappedRoomKey': wrappedKey,
+      'expiresAt': Timestamp.fromDate(expiresAt),
+      'consumed': false,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+
+    await _crypto.saveRoomKey(roomKey);
+    await _settings.savePairMetadata(
+      pairId: pairId,
+      myDeviceId: uid,
+      pairedAt: now,
+    );
+    await _settings.setRoomKeyCache(roomKey);
+    await _settings.setDeviceName(deviceName);
+
+    final qrPayload = jsonEncode({
+      'v': 2,
+      'pairId': pairId,
+      'key': roomKey,
+      'code': manualCode,
+      'exp': expiresAt.toUtc().millisecondsSinceEpoch,
+    });
+
+    _emitCurrentSession();
+
+    return PairingInvite(
+      pairId: pairId,
+      manualCode: manualCode,
+      qrPayload: qrPayload,
+      expiresAt: expiresAt,
+    );
+  }
+
+  Future<PairSession> joinByQrPayload(
+    String qrPayload, {
+    required String deviceName,
+  }) async {
+    final decoded = jsonDecode(qrPayload);
+    if (decoded is! Map) {
+      throw const FormatException('Invalid QR code format.');
+    }
+    final pairId = decoded['pairId'] as String?;
+    final roomKey = decoded['key'] as String?;
+    final expMs = (decoded['exp'] as num?)?.toInt();
+
+    if (pairId == null || pairId.isEmpty || roomKey == null || roomKey.isEmpty) {
+      throw const FormatException('QR code is missing pairing credentials.');
+    }
+    if (expMs != null && DateTime.now().millisecondsSinceEpoch > expMs) {
+      throw StateError('This pairing QR code has expired.');
+    }
+
+    return _completeJoin(
+      pairId: pairId,
+      roomKey: roomKey,
+      deviceName: deviceName,
+    );
+  }
+
+  Future<PairSession> joinByManualCode(
+    String manualCode, {
+    required String deviceName,
+  }) async {
+    final uid = await ensureSignedIn();
+    final normalized = manualCode
+        .trim()
+        .toUpperCase()
+        .replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    if (normalized.length < 6) {
+      throw const FormatException('Please enter a valid pairing code.');
+    }
+
+    final inviteDoc = await _db.collection('pairing_invites').doc(normalized).get();
+    if (!inviteDoc.exists || inviteDoc.data() == null) {
+      throw StateError('Pairing code not found or already expired.');
+    }
+
+    final data = inviteDoc.data()!;
+    final consumed = data['consumed'] as bool? ?? false;
+    if (consumed) {
+      throw StateError('This pairing code has already been used.');
+    }
+
+    final expTs = data['expiresAt'] as Timestamp?;
+    if (expTs != null && DateTime.now().isAfter(expTs.toDate())) {
+      throw StateError('This pairing code has expired.');
+    }
+
+    final pairId = data['pairId'] as String?;
+    final wrappedRaw = data['wrappedRoomKey'];
+    if (pairId == null || wrappedRaw is! Map) {
+      throw StateError('Pairing invite data is incomplete.');
+    }
+
+    final roomKey = await _crypto.unwrapKeyWithManualCode(
+      Map<String, dynamic>.from(wrappedRaw),
+      normalized,
+    );
+
+    final session = await _completeJoin(
+      pairId: pairId,
+      roomKey: roomKey,
+      deviceName: deviceName,
+      overrideUid: uid,
+    );
+
+    await inviteDoc.reference.update({
+      'consumed': true,
+      'consumedBy': uid,
+      'consumedAt': FieldValue.serverTimestamp(),
+    });
+
+    return session;
+  }
+
+  Future<PairSession> _completeJoin({
+    required String pairId,
+    required String roomKey,
+    required String deviceName,
+    String? overrideUid,
+  }) async {
+    final uid = overrideUid ?? await ensureSignedIn();
+    final fcmToken = await _getFcmTokenSafe();
+    final safeName = deviceName.trim().isEmpty ? 'My Phone' : deviceName.trim();
+    final now = DateTime.now();
+
+    final pairRef = _db.collection('pairs').doc(pairId);
+    await pairRef.update({
+      'memberIds': FieldValue.arrayUnion([uid]),
+    });
+
+    await pairRef.collection('devices').doc(uid).set({
+      'deviceId': uid,
+      'deviceName': safeName,
+      'platform': 'android',
+      'fcmToken': fcmToken,
+      'isOnline': true,
+      'remoteMuted': false,
+      'lastSeen': FieldValue.serverTimestamp(),
+    });
+
+    await _crypto.saveRoomKey(roomKey);
+    await _settings.savePairMetadata(
+      pairId: pairId,
+      myDeviceId: uid,
+      pairedAt: now,
+    );
+    await _settings.setRoomKeyCache(roomKey);
+    await _settings.setDeviceName(safeName);
+
+    final session = PairSession(
+      pairId: pairId,
+      myDeviceId: uid,
+      myDeviceName: safeName,
+      pairedAt: now,
+    );
+    _sessionController.add(session);
+    return session;
+  }
+
+  Future<void> unpairAndRevoke() async {
+    final pairId = _settings.getPairIdSync() ?? await _settings.getPairId();
+    if (_firebaseReady && pairId != null && _auth.currentUser != null) {
+      final uid = _auth.currentUser!.uid;
+      try {
+        final pairRef = _db.collection('pairs').doc(pairId);
+        await pairRef.collection('devices').doc(uid).delete();
+        await pairRef.update({
+          'memberIds': FieldValue.arrayRemove([uid]),
+        });
+      } catch (_) {
+        // Best-effort remote cleanup; always clear local credentials.
+      }
+    }
+
+    await _crypto.deleteRoomKey();
+    await _settings.clearPairMetadata();
+    _sessionController.add(null);
+  }
+
+  void _emitCurrentSession() {
+    final pairId = _settings.getPairIdSync();
+    final myUid = _settings.getMyDeviceIdSync();
+    final settings = _settings.loadSync();
+    if (pairId == null || myUid == null) {
+      _sessionController.add(null);
+      return;
+    }
+    _sessionController.add(
+      PairSession(
+        pairId: pairId,
+        myDeviceId: myUid,
+        myDeviceName: settings.deviceName,
+        pairedAt: _settings.getPairedAtSync() ?? DateTime.now(),
+      ),
+    );
+  }
+
+  Stream<PairSession?> watchPairSession() async* {
+    final pairId = _settings.getPairIdSync() ?? await _settings.getPairId();
+    final myUid = _settings.getMyDeviceIdSync();
+    final settings = await _settings.load();
+
+    if (pairId != null && myUid != null) {
+      yield PairSession(
+        pairId: pairId,
+        myDeviceId: myUid,
+        myDeviceName: settings.deviceName,
+        pairedAt: _settings.getPairedAtSync() ?? DateTime.now(),
+      );
+    } else {
+      yield null;
+    }
+
+    yield* _sessionController.stream;
+  }
+
+  Stream<PairedDeviceInfo?> watchPeerDevice() {
+    final pairId = _settings.getPairIdSync();
+    final myUid = _settings.getMyDeviceIdSync() ??
+        (_firebaseReady ? _auth.currentUser?.uid : null);
+
+    if (!_firebaseReady || pairId == null || myUid == null) {
+      return Stream<PairedDeviceInfo?>.value(null);
+    }
+
+    return _db
+        .collection('pairs')
+        .doc(pairId)
+        .collection('devices')
+        .snapshots()
+        .asyncMap((snapshot) async {
+      final roomKey = await _crypto.loadRoomKey();
+      for (final doc in snapshot.docs) {
+        if (doc.id == myUid) continue;
+        final data = Map<String, dynamic>.from(doc.data());
+        final lastSeenRaw = data['lastSeen'];
+        DateTime? lastSeen;
+        if (lastSeenRaw is Timestamp) {
+          lastSeen = lastSeenRaw.toDate().toLocal();
+        } else if (lastSeenRaw is String) {
+          lastSeen = DateTime.tryParse(lastSeenRaw)?.toLocal();
+        }
+
+        DeviceTelemetry? telemetry;
+        final encTelemetry = data['telemetryEncrypted'];
+        if (encTelemetry is Map && roomKey != null) {
+          try {
+            final decrypted = await _crypto.decryptMap(
+              Map<String, dynamic>.from(encTelemetry),
+              roomKey,
+            );
+            telemetry = DeviceTelemetry.fromMap(decrypted);
+          } catch (_) {
+            telemetry = null;
+          }
+        } else if (data['telemetry'] is Map) {
+          telemetry = DeviceTelemetry.fromMap(
+            Map<String, dynamic>.from(data['telemetry'] as Map),
+          );
+        }
+
+        final isRecent = lastSeen != null &&
+            DateTime.now().difference(lastSeen) < const Duration(minutes: 10);
+
+        return PairedDeviceInfo(
+          deviceId: data['deviceId'] as String? ?? doc.id,
+          deviceName: data['deviceName'] as String? ?? 'Paired Device',
+          platform: data['platform'] as String? ?? 'android',
+          fcmToken: data['fcmToken'] as String?,
+          isOnline: (data['isOnline'] as bool? ?? false) && isRecent,
+          remoteMuted: data['remoteMuted'] as bool? ?? false,
+          lastSeen: lastSeen,
+          telemetry: telemetry,
+        );
+      }
+      return null;
+    });
+  }
+
+  Future<void> requestPeerStatusRefresh() async {
+    final pairId = _settings.getPairIdSync() ?? await _settings.getPairId();
+    if (!_firebaseReady || pairId == null) return;
+    await _db.collection('pairs').doc(pairId).set(
+      {
+        'refreshRequestedAt': FieldValue.serverTimestamp(),
+        'refreshRequestedBy': _auth.currentUser?.uid,
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  Future<void> setPeerMuted(bool muted) async {
+    await _settings.load();
+    final settings = _settings.loadSync();
+    await _settings.save(settings.copyWith(remotePeerMuted: muted));
+
+    final pairId = _settings.getPairIdSync() ?? await _settings.getPairId();
+    final myUid = _settings.getMyDeviceIdSync() ??
+        (_firebaseReady ? _auth.currentUser?.uid : null);
+    if (!_firebaseReady || pairId == null || myUid == null) return;
+
+    await _db
+        .collection('pairs')
+        .doc(pairId)
+        .collection('devices')
+        .doc(myUid)
+        .set({'remoteMuted': muted}, SetOptions(merge: true));
+  }
+
+  void dispose() {
+    _sessionController.close();
+  }
+}

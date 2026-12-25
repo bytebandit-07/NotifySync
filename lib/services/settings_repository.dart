@@ -1,0 +1,322 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:notify_sync/models/device_role_mode.dart';
+
+class AppSettingsState {
+  const AppSettingsState({
+    required this.deviceName,
+    required this.syncDirection,
+    required this.allowedPackages,
+    required this.allowAllApps,
+    required this.retentionPolicy,
+    required this.popupSoundEnabled,
+    required this.hideContentOnLockscreen,
+    required this.lowBatteryAlert,
+    required this.fullChargeAlert,
+    required this.offlineAlert,
+    required this.appLockEnabled,
+    required this.remotePeerMuted,
+  });
+
+  final String deviceName;
+  final SyncDirection syncDirection;
+  final List<String> allowedPackages;
+  final bool allowAllApps;
+  final RetentionPolicy retentionPolicy;
+  final bool popupSoundEnabled;
+  final bool hideContentOnLockscreen;
+  final bool lowBatteryAlert;
+  final bool fullChargeAlert;
+  final bool offlineAlert;
+  final bool appLockEnabled;
+  final bool remotePeerMuted;
+
+  factory AppSettingsState.defaults() {
+    return const AppSettingsState(
+      deviceName: 'My Phone',
+      syncDirection: SyncDirection.bothWays,
+      allowedPackages: <String>[],
+      allowAllApps: true,
+      retentionPolicy: RetentionPolicy.days7,
+      popupSoundEnabled: true,
+      hideContentOnLockscreen: false,
+      lowBatteryAlert: true,
+      fullChargeAlert: true,
+      offlineAlert: true,
+      appLockEnabled: false,
+      remotePeerMuted: false,
+    );
+  }
+
+  AppSettingsState copyWith({
+    String? deviceName,
+    SyncDirection? syncDirection,
+    List<String>? allowedPackages,
+    bool? allowAllApps,
+    RetentionPolicy? retentionPolicy,
+    bool? popupSoundEnabled,
+    bool? hideContentOnLockscreen,
+    bool? lowBatteryAlert,
+    bool? fullChargeAlert,
+    bool? offlineAlert,
+    bool? appLockEnabled,
+    bool? remotePeerMuted,
+  }) {
+    return AppSettingsState(
+      deviceName: deviceName ?? this.deviceName,
+      syncDirection: syncDirection ?? this.syncDirection,
+      allowedPackages: allowedPackages ?? this.allowedPackages,
+      allowAllApps: allowAllApps ?? this.allowAllApps,
+      retentionPolicy: retentionPolicy ?? this.retentionPolicy,
+      popupSoundEnabled: popupSoundEnabled ?? this.popupSoundEnabled,
+      hideContentOnLockscreen:
+          hideContentOnLockscreen ?? this.hideContentOnLockscreen,
+      lowBatteryAlert: lowBatteryAlert ?? this.lowBatteryAlert,
+      fullChargeAlert: fullChargeAlert ?? this.fullChargeAlert,
+      offlineAlert: offlineAlert ?? this.offlineAlert,
+      appLockEnabled: appLockEnabled ?? this.appLockEnabled,
+      remotePeerMuted: remotePeerMuted ?? this.remotePeerMuted,
+    );
+  }
+}
+
+class SettingsRepository {
+  static const String boxName = 'app_settings';
+
+  static const String _kDeviceName = 'device_name';
+  static const String _kSyncDirection = 'sync_direction';
+  static const String _kAllowedPackages = 'allowed_packages';
+  static const String _kAllowAllApps = 'allow_all_apps';
+  static const String _kRetentionPolicy = 'retention_policy';
+  static const String _kPopupSoundEnabled = 'popup_sound_enabled';
+  static const String _kHideContentOnLockscreen = 'hide_content_on_lockscreen';
+  static const String _kLowBatteryAlert = 'low_battery_alert';
+  static const String _kFullChargeAlert = 'full_charge_alert';
+  static const String _kOfflineAlert = 'offline_alert';
+  static const String _kAppLockEnabled = 'app_lock_enabled';
+  static const String _kRemotePeerMuted = 'remote_peer_muted';
+
+  // Pairing metadata keys (shared between UI and background isolate)
+  static const String kPairId = 'pair_id';
+  static const String kPairedAt = 'paired_at';
+  static const String kMyDeviceId = 'my_device_id';
+  static const String kRoomKeyCache = 'room_key_cache';
+
+  Future<Box<dynamic>> _openBox() async {
+    if (Hive.isBoxOpen(boxName)) {
+      return Hive.box<dynamic>(boxName);
+    }
+    return Hive.openBox<dynamic>(boxName);
+  }
+
+  AppSettingsState loadSync() {
+    if (!Hive.isBoxOpen(boxName)) {
+      return AppSettingsState.defaults();
+    }
+    return _readFromBox(Hive.box<dynamic>(boxName));
+  }
+
+  Future<AppSettingsState> load() async {
+    final box = await _openBox();
+    return _readFromBox(box);
+  }
+
+  AppSettingsState _readFromBox(Box<dynamic> box) {
+    final defaults = AppSettingsState.defaults();
+    final rawDirection = box.get(_kSyncDirection) as String?;
+    final direction = SyncDirection.values.firstWhere(
+      (d) => d.name == rawDirection,
+      orElse: () => defaults.syncDirection,
+    );
+
+    final rawRetention = box.get(_kRetentionPolicy) as String?;
+    final retention = RetentionPolicy.values.firstWhere(
+      (r) => r.name == rawRetention,
+      orElse: () => defaults.retentionPolicy,
+    );
+
+    final rawAllowed = box.get(_kAllowedPackages);
+    final allowedPackages = rawAllowed is List
+        ? rawAllowed.map((e) => e.toString()).toList(growable: false)
+        : defaults.allowedPackages;
+
+    return AppSettingsState(
+      deviceName: (box.get(_kDeviceName) as String?)?.trim().isNotEmpty == true
+          ? (box.get(_kDeviceName) as String).trim()
+          : defaults.deviceName,
+      syncDirection: direction,
+      allowedPackages: allowedPackages,
+      allowAllApps: box.get(_kAllowAllApps) as bool? ?? defaults.allowAllApps,
+      retentionPolicy: retention,
+      popupSoundEnabled:
+          box.get(_kPopupSoundEnabled) as bool? ?? defaults.popupSoundEnabled,
+      hideContentOnLockscreen: box.get(_kHideContentOnLockscreen) as bool? ??
+          defaults.hideContentOnLockscreen,
+      lowBatteryAlert:
+          box.get(_kLowBatteryAlert) as bool? ?? defaults.lowBatteryAlert,
+      fullChargeAlert:
+          box.get(_kFullChargeAlert) as bool? ?? defaults.fullChargeAlert,
+      offlineAlert: box.get(_kOfflineAlert) as bool? ?? defaults.offlineAlert,
+      appLockEnabled:
+          box.get(_kAppLockEnabled) as bool? ?? defaults.appLockEnabled,
+      remotePeerMuted:
+          box.get(_kRemotePeerMuted) as bool? ?? defaults.remotePeerMuted,
+    );
+  }
+
+  Future<void> save(AppSettingsState state) async {
+    final box = await _openBox();
+    await box.putAll({
+      _kDeviceName: state.deviceName,
+      _kSyncDirection: state.syncDirection.name,
+      _kAllowedPackages: state.allowedPackages,
+      _kAllowAllApps: state.allowAllApps,
+      _kRetentionPolicy: state.retentionPolicy.name,
+      _kPopupSoundEnabled: state.popupSoundEnabled,
+      _kHideContentOnLockscreen: state.hideContentOnLockscreen,
+      _kLowBatteryAlert: state.lowBatteryAlert,
+      _kFullChargeAlert: state.fullChargeAlert,
+      _kOfflineAlert: state.offlineAlert,
+      _kAppLockEnabled: state.appLockEnabled,
+      _kRemotePeerMuted: state.remotePeerMuted,
+    });
+  }
+
+  Future<void> savePairMetadata({
+    required String pairId,
+    required String myDeviceId,
+    required DateTime pairedAt,
+  }) async {
+    final box = await _openBox();
+    await box.putAll({
+      kPairId: pairId,
+      kMyDeviceId: myDeviceId,
+      kPairedAt: pairedAt.toUtc().toIso8601String(),
+    });
+  }
+
+  Future<void> clearPairMetadata() async {
+    final box = await _openBox();
+    await box.deleteAll([kPairId, kPairedAt, kRoomKeyCache]);
+  }
+
+  String? getPairIdSync() {
+    if (!Hive.isBoxOpen(boxName)) return null;
+    final val = Hive.box<dynamic>(boxName).get(kPairId) as String?;
+    return (val != null && val.isNotEmpty) ? val : null;
+  }
+
+  DateTime? getPairedAtSync() {
+    if (!Hive.isBoxOpen(boxName)) return null;
+    final raw = Hive.box<dynamic>(boxName).get(kPairedAt) as String?;
+    return raw != null ? DateTime.tryParse(raw)?.toLocal() : null;
+  }
+
+  String? getMyDeviceIdSync() {
+    if (!Hive.isBoxOpen(boxName)) return null;
+    final val = Hive.box<dynamic>(boxName).get(kMyDeviceId) as String?;
+    return (val != null && val.isNotEmpty) ? val : null;
+  }
+
+  Future<void> setRoomKeyCache(String? keyBase64) async {
+    final box = await _openBox();
+    if (keyBase64 == null) {
+      await box.delete(kRoomKeyCache);
+    } else {
+      await box.put(kRoomKeyCache, keyBase64);
+    }
+  }
+
+  Future<String?> getPairId() async {
+    final box = await _openBox();
+    final val = box.get(kPairId) as String?;
+    return (val != null && val.isNotEmpty) ? val : null;
+  }
+
+  Future<void> setDeviceName(String value) async {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return;
+    final box = await _openBox();
+    await box.put(_kDeviceName, trimmed);
+  }
+}
+
+class SettingsController extends StateNotifier<AppSettingsState> {
+  SettingsController(this._repository) : super(_repository.loadSync()) {
+    _hydrate();
+  }
+
+  final SettingsRepository _repository;
+
+  Future<void> _hydrate() async {
+    final loaded = await _repository.load();
+    if (mounted) {
+      state = loaded;
+    }
+  }
+
+  Future<void> _update(AppSettingsState next) async {
+    state = next;
+    await _repository.save(next);
+  }
+
+  Future<void> setDeviceName(String value) async {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return;
+    await _update(state.copyWith(deviceName: trimmed));
+  }
+
+  Future<void> setSyncDirection(SyncDirection direction) async {
+    await _update(state.copyWith(syncDirection: direction));
+  }
+
+  Future<void> togglePackage(String packageName, bool enabled) async {
+    final current = Set<String>.from(state.allowedPackages);
+    if (enabled) {
+      current.add(packageName);
+    } else {
+      current.remove(packageName);
+    }
+    await _update(state.copyWith(allowedPackages: current.toList()));
+  }
+
+  Future<void> setAllowedPackages(List<String> packages) async {
+    await _update(state.copyWith(allowedPackages: packages.toSet().toList()));
+  }
+
+  Future<void> setAllowAllApps(bool allowAll) async {
+    await _update(state.copyWith(allowAllApps: allowAll));
+  }
+
+  Future<void> setRetentionPolicy(RetentionPolicy policy) async {
+    await _update(state.copyWith(retentionPolicy: policy));
+  }
+
+  Future<void> setPopupSound(bool enabled) async {
+    await _update(state.copyWith(popupSoundEnabled: enabled));
+  }
+
+  Future<void> setHideContentOnLockscreen(bool hide) async {
+    await _update(state.copyWith(hideContentOnLockscreen: hide));
+  }
+
+  Future<void> setLowBatteryAlert(bool enabled) async {
+    await _update(state.copyWith(lowBatteryAlert: enabled));
+  }
+
+  Future<void> setFullChargeAlert(bool enabled) async {
+    await _update(state.copyWith(fullChargeAlert: enabled));
+  }
+
+  Future<void> setOfflineAlert(bool enabled) async {
+    await _update(state.copyWith(offlineAlert: enabled));
+  }
+
+  Future<void> setAppLockEnabled(bool enabled) async {
+    await _update(state.copyWith(appLockEnabled: enabled));
+  }
+
+  Future<void> setRemotePeerMuted(bool muted) async {
+    await _update(state.copyWith(remotePeerMuted: muted));
+  }
+}

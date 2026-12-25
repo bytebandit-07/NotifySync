@@ -1,110 +1,218 @@
 import 'dart:async';
 import 'dart:ui';
-import 'package:flutter/material.dart';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:notification_listener_service/notification_listener_service.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'firestore_service.dart'; 
+import 'package:notify_sync/models/synced_notification.dart';
+import 'package:notify_sync/services/crypto_service.dart';
+import 'package:notify_sync/services/native_device_bridge.dart';
+import 'package:notify_sync/services/settings_repository.dart';
+import 'package:notify_sync/services/sync_engine.dart';
+import 'package:notify_sync/services/telemetry_service.dart';
+import 'package:uuid/uuid.dart';
+
+const String _serviceChannelId = 'notifysync_foreground_service';
+const int _serviceNotificationId = 888;
 
 Future<void> initializeService() async {
   final service = FlutterBackgroundService();
 
   const AndroidNotificationChannel channel = AndroidNotificationChannel(
-    'batman_sync_service', 
-    'Notify Sync Service',
-    description: 'Background Monitor',
-    importance: Importance.low, 
+    _serviceChannelId,
+    'NotifySync Background Service',
+    description: 'Keeps notification sync and device status active',
+    importance: Importance.low,
   );
 
-  final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
-      FlutterLocalNotificationsPlugin();
-
-  await flutterLocalNotificationsPlugin
-      .resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>()
-      ?.createNotificationChannel(channel);
+  final localNotifications = FlutterLocalNotificationsPlugin();
+  try {
+    await localNotifications.initialize(
+      settings: const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      ),
+    );
+    await localNotifications
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>()
+        ?.createNotificationChannel(channel);
+  } catch (_) {}
 
   await service.configure(
     androidConfiguration: AndroidConfiguration(
       onStart: onStart,
-      autoStart: false, 
+      autoStart: false,
       isForegroundMode: true,
-      notificationChannelId: 'batman_sync_service', 
-      initialNotificationTitle: 'Notify Sync Active',
-      initialNotificationContent: 'Monitoring targets...',
-      foregroundServiceNotificationId: 888,
+      notificationChannelId: _serviceChannelId,
+      initialNotificationTitle: 'NotifySync Active',
+      initialNotificationContent: 'Syncing notifications and status...',
+      foregroundServiceNotificationId: _serviceNotificationId,
+      foregroundServiceTypes: [AndroidForegroundType.specialUse],
     ),
-    iosConfiguration: IosConfiguration(),
+    iosConfiguration: IosConfiguration(
+      autoStart: false,
+    ),
   );
 }
 
 @pragma('vm:entry-point')
 void onStart(ServiceInstance service) async {
   DartPluginRegistrant.ensureInitialized();
-  
+
   await Hive.initFlutter();
-  
-  try {
-    await Firebase.initializeApp();
-  } catch (e) {
-    // Ignore
+  if (!Hive.isBoxOpen(SettingsRepository.boxName)) {
+    await Hive.openBox<dynamic>(SettingsRepository.boxName);
+  }
+  if (!Hive.isBoxOpen(SyncEngine.notificationsBoxName)) {
+    await Hive.openBox<dynamic>(SyncEngine.notificationsBoxName);
   }
 
-  final FirestoreService firestoreService = FirestoreService();
-
-  NotificationListenerService.notificationsStream.listen((event) async {
-    if (event.title == null || event.packageName == null) return;
-    
-    // 🦇 LOGIC: Open Box -> Check Duplicate -> Save -> Close Box
-    try {
-      var box = await Hive.openBox('notifications');
-      
-      List<dynamic> currentLogs = box.get('logs', defaultValue: []);
-      
-      // Gatekeeper: Check for duplicates
-      if (currentLogs.isNotEmpty) {
-        final lastLog = currentLogs.first;
-        if (lastLog['title'] == event.title && 
-            lastLog['content'] == event.content && 
-            lastLog['packageName'] == event.packageName) {
-          
-          await box.close(); // Close immediately
-          return; // Skip duplicate
-        }
-      }
-
-      print("🦇 New Catch: ${event.title}");
-
-      // Cloud Upload
-      try {
-        await firestoreService.uploadNotification(event);
-      } catch (e) {
-        print("Cloud Error: $e");
-      }
-      
-      Map<String, dynamic> newLog = {
-        'title': event.title ?? "Unknown",
-        'content': event.content ?? "...",
-        'packageName': event.packageName,
-        'time': DateTime.now().toString(),
-      };
-
-      List<dynamic> updatedLogs = List.from(currentLogs);
-      updatedLogs.insert(0, newLog);
-      
-      await box.put('logs', updatedLogs);
-      await box.close(); // 🦇 CRITICAL: Release File Lock
-      
-      service.invoke('update'); // Signal UI
-
-    } catch (e) {
-      print("⚠️ Service Error: $e");
+  try {
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp();
     }
+  } catch (_) {
+    // Firebase credentials may not be configured yet.
+  }
+
+  final settingsRepo = SettingsRepository();
+  final crypto = CryptoService();
+  final bridge = NativeDeviceBridge();
+  final syncEngine = SyncEngine(
+    cryptoService: crypto,
+    settingsRepository: settingsRepo,
+  );
+  final telemetryService = TelemetryService(
+    bridge: bridge,
+    cryptoService: crypto,
+    settingsRepository: settingsRepo,
+  );
+  const uuid = Uuid();
+
+  SyncedNotification? lastSent;
+  StreamSubscription? notifSub;
+  StreamSubscription? cloudSub;
+  Timer? heartbeatTimer;
+  Timer? cleanupTimer;
+
+  // Listen for incoming notifications from paired peer.
+  void attachCloudListener() {
+    if (cloudSub != null || Firebase.apps.isEmpty) return;
+    final pairId = settingsRepo.getPairIdSync();
+    if (pairId == null) return;
+
+    cloudSub = FirebaseFirestore.instance
+        .collection('pairs')
+        .doc(pairId)
+        .collection('notifications')
+        .orderBy('createdAt', descending: true)
+        .limit(30)
+        .snapshots()
+        .listen(
+      (snapshot) async {
+        for (final change in snapshot.docChanges) {
+          if (change.type == DocumentChangeType.added) {
+            final data = change.doc.data();
+            if (data != null) {
+              await syncEngine.handleIncomingDocument(change.doc.id, data);
+              service.invoke('update');
+            }
+          }
+        }
+      },
+      onError: (_) {},
+    );
+  }
+
+  attachCloudListener();
+  telemetryService.listenForRefreshCommands();
+  unawaited(telemetryService.uploadMyTelemetry());
+
+  // Periodic telemetry heartbeat (every 5 minutes).
+  heartbeatTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+    unawaited(telemetryService.uploadMyTelemetry());
+    attachCloudListener();
   });
 
-  service.on('stopService').listen((event) {
-    service.stopSelf();
+  // Periodic retention cleanup (every 1 hour).
+  cleanupTimer = Timer.periodic(const Duration(hours: 1), (_) {
+    unawaited(syncEngine.runRetentionCleanup());
+  });
+
+  // Listen for outgoing Android notifications.
+  notifSub = NotificationListenerService.notificationsStream.listen(
+    (event) async {
+      final pkg = event.packageName;
+      if (pkg == null || pkg.isEmpty) return;
+      if (event.hasRemoved == true) return;
+
+      final settings = await settingsRepo.load();
+      final title = (event.title ?? '').trim();
+      final content = (event.content ?? '').trim();
+
+      final shouldSend = NotificationFilterHelper.shouldForward(
+        packageName: pkg,
+        title: title,
+        content: content,
+        allowAllApps: settings.allowAllApps,
+        allowedPackages: settings.allowedPackages,
+        direction: settings.syncDirection,
+        isOngoing: event.onGoing ?? false,
+        remotePeerMuted: settings.remotePeerMuted,
+      );
+      if (!shouldSend) return;
+
+      if (NotificationFilterHelper.isConsecutiveDuplicate(
+        packageName: pkg,
+        title: title,
+        content: content,
+        lastNotification: lastSent,
+      )) {
+        return;
+      }
+
+      final myUid = settingsRepo.getMyDeviceIdSync() ??
+          (Firebase.apps.isNotEmpty
+              ? FirebaseAuth.instance.currentUser?.uid
+              : null) ??
+          'local';
+
+      final outgoing = SyncedNotification(
+        id: uuid.v4(),
+        senderDeviceId: myUid,
+        senderDeviceName: settings.deviceName,
+        packageName: pkg,
+        appName: pkg.split('.').last,
+        title: title,
+        content: content,
+        timestamp: DateTime.now(),
+        isIncoming: false,
+      );
+      lastSent = outgoing;
+
+      try {
+        await syncEngine.recordLocalOutgoing(outgoing);
+        await syncEngine.uploadOutgoingNotification(outgoing);
+        service.invoke('update');
+      } catch (_) {}
+    },
+    onError: (_) {},
+  );
+
+  service.on('stopService').listen((_) async {
+    heartbeatTimer?.cancel();
+    cleanupTimer?.cancel();
+    await notifSub?.cancel();
+    await cloudSub?.cancel();
+    telemetryService.dispose();
+    syncEngine.dispose();
+    try {
+      await telemetryService.uploadMyTelemetry(isOnline: false);
+    } catch (_) {}
+    await service.stopSelf();
   });
 }

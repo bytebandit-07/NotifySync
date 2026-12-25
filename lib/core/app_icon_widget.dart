@@ -1,61 +1,111 @@
-import 'package:device_apps/device_apps.dart';
-import 'package:flutter/material.dart';
+import 'dart:typed_data';
 
-class AppIconWidget extends StatefulWidget {
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:notify_sync/core/theme/app_theme.dart';
+import 'package:notify_sync/services/app_providers.dart';
+
+class AppIconWidget extends ConsumerStatefulWidget {
   final String packageName;
-  
-  const AppIconWidget({super.key, required this.packageName});
+  final double size;
+
+  const AppIconWidget({
+    super.key,
+    required this.packageName,
+    this.size = 40,
+  });
+
+  /// Clears cached icons if the app list is refreshed.
+  static void clearCache() => _AppIconWidgetState._iconCache.clear();
 
   @override
-  State<AppIconWidget> createState() => _AppIconWidgetState();
+  ConsumerState<AppIconWidget> createState() => _AppIconWidgetState();
 }
 
-class _AppIconWidgetState extends State<AppIconWidget> {
-  Application? _app;
+class _AppIconWidgetState extends ConsumerState<AppIconWidget> {
+  static final Map<String, Uint8List?> _iconCache = <String, Uint8List?>{};
+  Uint8List? _bytes;
 
   @override
   void initState() {
     super.initState();
-    _fetchAppIcon();
+    _loadIcon();
   }
 
-  // 🦇 FIX: Jab List scroll ho ya naya data aaye, to Icon update karo
   @override
-  void didUpdateWidget(AppIconWidget oldWidget) {
+  void didUpdateWidget(covariant AppIconWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.packageName != widget.packageName) {
-      // Agar package name badal gaya hai, to naya icon mangwao
-      _app = null; // Purana clear karo
-      _fetchAppIcon();
+      _loadIcon();
     }
   }
 
-  Future<void> _fetchAppIcon() async {
+  Future<void> _loadIcon() async {
+    final pkg = widget.packageName;
+    if (pkg.isEmpty) {
+      if (mounted) setState(() => _bytes = null);
+      return;
+    }
+
+    if (_iconCache.containsKey(pkg)) {
+      if (mounted) setState(() => _bytes = _iconCache[pkg]);
+      return;
+    }
+
+    if (mounted) setState(() => _bytes = null);
+
     try {
-      Application? app = await DeviceApps.getApp(widget.packageName, true);
-      if (mounted) {
-        setState(() {
-          _app = app;
-        });
+      final bridge = ref.read(nativeDeviceBridgeProvider);
+      final bytes = await bridge.getAppIcon(pkg);
+      _iconCache[pkg] = bytes;
+      if (mounted && widget.packageName == pkg) {
+        setState(() => _bytes = bytes);
       }
-    } catch (e) {
-      // Ignore
+    } catch (_) {
+      _iconCache[pkg] = null;
+      if (mounted && widget.packageName == pkg) {
+        setState(() => _bytes = null);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_app is ApplicationWithIcon) {
-      return CircleAvatar(
-        backgroundColor: Colors.transparent,
-        backgroundImage: MemoryImage((_app as ApplicationWithIcon).icon),
+    final size = widget.size;
+    final bytes = _bytes;
+    if (bytes != null && bytes.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.25),
+        child: Image.memory(
+          bytes,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => _fallbackIcon(size),
+        ),
       );
     }
-    
-    // Default / Loading State
-    return const CircleAvatar(
-      backgroundColor: Colors.transparent,
-      child: Icon(Icons.notifications, color: Colors.white),
+
+    return _fallbackIcon(size);
+  }
+
+  Widget _fallbackIcon(double size) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppTheme.electricBlue.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(size * 0.25),
+        border: Border.all(
+          color: AppTheme.electricBlue.withValues(alpha: 0.28),
+        ),
+      ),
+      child: Icon(
+        Icons.notifications_none_rounded,
+        color: AppTheme.electricBlue,
+        size: size * 0.55,
+      ),
     );
   }
 }

@@ -1,0 +1,414 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — NotifySync v2
+// ===============================================================
+//
+// Authentication: Firebase Anonymous Auth (every device has a unique
+// request.auth.uid). No PII is stored in plaintext; notification
+// payloads and device telemetry are end-to-end encrypted (AES-256-GCM)
+// using a shared room key exchanged via QR code or PBKDF2-wrapped
+// manual pairing code.
+//
+// ---------------------------------------------------------------
+// Collection: pairs/{pairId}
+// Document ID: UUID v4 string (1..128 chars)
+// Fields:
+//   - pairId: string (required, immutable, == doc ID, 1..128 chars)
+//   - createdBy: string (required, immutable, == creator UID, 1..128 chars)
+//   - memberIds: list<string> (required, max 2 unique UIDs, each 1..128 chars)
+//       - Create: [request.auth.uid]
+//       - Update (join): 1 -> 2 members, caller appends self only while active == true
+//       - Update (leave): N -> N-1 members, caller removes self only
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - active: bool (required, immutable, == true on create)
+//   - refreshRequestedAt: timestamp (optional, == request.time when updated)
+//   - refreshRequestedBy: string (optional, == request.auth.uid when updated, 1..128 chars)
+//
+// ---------------------------------------------------------------
+// Subcollection: pairs/{pairId}/devices/{deviceId}
+// Document ID: device's Firebase Auth UID (deviceId == request.auth.uid)
+// Fields:
+//   - deviceId: string (required, immutable, == deviceId == request.auth.uid, 1..128 chars)
+//   - deviceName: string (required, 1..100 chars)
+//   - platform: string (required, enum: 'android' | 'ios')
+//   - fcmToken: string | null (optional, <= 512 chars when string)
+//   - isOnline: bool (required)
+//   - remoteMuted: bool (optional)
+//   - lastSeen: timestamp (required, == request.time on create or when modified)
+//   - telemetryEncrypted: map (optional, AES-256-GCM envelope:
+//       { v: 2, alg: 'AES-256-GCM', nonce: 12..64 chars,
+//         ciphertext: 1..8192 chars, mac: 16..64 chars })
+//
+// ---------------------------------------------------------------
+// Subcollection: pairs/{pairId}/notifications/{notificationId}
+// Document ID: UUID v4 string (1..128 chars)
+// Immutable after creation (updates denied; pair members may delete
+// for retention cleanup or manual history clearing).
+// Fields:
+//   - id: string (required, == notificationId, 1..128 chars)
+//   - senderDeviceId: string (required, == request.auth.uid, 1..128 chars)
+//   - envelope: map (required, AES-256-GCM envelope:
+//       { v: 2, alg: 'AES-256-GCM', nonce: 12..64 chars,
+//         ciphertext: 1..65536 chars, mac: 16..64 chars })
+//   - createdAt: timestamp (required, == request.time on create)
+//   - expiresAt: timestamp | null (required key; null for manual-only retention,
+//       or timestamp in (request.time, request.time + 35d])
+//
+// ---------------------------------------------------------------
+// Collection: pairing_invites/{normalizedCode}
+// Document ID: uppercase alphanumeric code (^[A-Z0-9]{6,16}$)
+// Listing is strictly denied to prevent code enumeration.
+// Fields:
+//   - pairId: string (required, immutable, 1..128 chars; host must be member)
+//   - hostUid: string (required, immutable, == request.auth.uid on create, 1..128 chars)
+//   - wrappedRoomKey: map (required, immutable, PBKDF2-HMAC-SHA256 + AES-256-GCM map:
+//       { v: 2, kdf: 'PBKDF2-HMAC-SHA256', iterations: 10000..500000,
+//         salt: 16..64 chars, nonce: 12..64 chars,
+//         ciphertext: 16..512 chars, mac: 16..64 chars })
+//   - expiresAt: timestamp (required, immutable, within (request.time, request.time + 30m] on create)
+//   - consumed: bool (required; false on create, transitions false -> true once)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - consumedBy: string (absent on create; required == request.auth.uid on consume, 1..128 chars)
+//   - consumedAt: timestamp (absent on create; required == request.time on consume)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===========================================================
+    // Helper Functions
+    // ===========================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Verify caller is an authenticated member of an existing pair document.
+    // Checks parent existence to prevent orphaned subcollection access.
+    function isPairMember(pairId) {
+      return isAuthenticated() &&
+             exists(/databases/$(database)/documents/pairs/$(pairId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/pairs/$(pairId)).data.memberIds;
+    }
+
+    // Deep array inspection for memberIds (max 2 unique bounded UID strings).
+    function isValidMemberIdsList(members) {
+      return members is list &&
+             members.size() <= 2 &&
+             (members.size() < 1 || isBoundedString(members[0], 1, 128)) &&
+             (members.size() < 2 || (isBoundedString(members[1], 1, 128) && members[0] != members[1]));
+    }
+
+    // Validate AES-256-GCM encrypted envelope produced by CryptoService.encryptMap.
+    function isValidEncryptedEnvelope(env, maxCiphertextLen) {
+      return env is map &&
+             env.keys().hasOnly(['v', 'alg', 'nonce', 'ciphertext', 'mac']) &&
+             env.keys().hasAll(['v', 'alg', 'nonce', 'ciphertext', 'mac']) &&
+             env.v is int &&
+             env.v == 2 &&
+             env.alg is string &&
+             env.alg == 'AES-256-GCM' &&
+             isBoundedString(env.nonce, 12, 64) &&
+             isBoundedString(env.ciphertext, 1, maxCiphertextLen) &&
+             isBoundedString(env.mac, 16, 64);
+    }
+
+    // Validate PBKDF2-wrapped room key produced by CryptoService.wrapKeyWithManualCode.
+    function isValidWrappedRoomKey(wrapped) {
+      return wrapped is map &&
+             wrapped.keys().hasOnly(['v', 'kdf', 'iterations', 'salt', 'nonce', 'ciphertext', 'mac']) &&
+             wrapped.keys().hasAll(['v', 'kdf', 'iterations', 'salt', 'nonce', 'ciphertext', 'mac']) &&
+             wrapped.v is int &&
+             wrapped.v == 2 &&
+             wrapped.kdf is string &&
+             wrapped.kdf == 'PBKDF2-HMAC-SHA256' &&
+             wrapped.iterations is int &&
+             wrapped.iterations >= 10000 &&
+             wrapped.iterations <= 500000 &&
+             isBoundedString(wrapped.salt, 16, 64) &&
+             isBoundedString(wrapped.nonce, 12, 64) &&
+             isBoundedString(wrapped.ciphertext, 16, 512) &&
+             isBoundedString(wrapped.mac, 16, 64);
+    }
+
+    // ===========================================================
+    // Domain Validators (invoked on BOTH create and update)
+    // ===========================================================
+
+    function isValidPair(pairId) {
+      let data = request.resource.data;
+      return hasOnlyAllowedFields([
+               'pairId',
+               'createdBy',
+               'memberIds',
+               'createdAt',
+               'active',
+               'refreshRequestedAt',
+               'refreshRequestedBy'
+             ]) &&
+             hasRequiredFields(['pairId', 'createdBy', 'memberIds', 'createdAt', 'active']) &&
+             isBoundedString(data.pairId, 1, 128) &&
+             data.pairId == pairId &&
+             isBoundedString(data.createdBy, 1, 128) &&
+             isValidMemberIdsList(data.memberIds) &&
+             data.createdAt is timestamp &&
+             data.active is bool &&
+             (!('refreshRequestedAt' in data) || data.refreshRequestedAt is timestamp) &&
+             (!('refreshRequestedBy' in data) || isBoundedString(data.refreshRequestedBy, 1, 128));
+    }
+
+    function isValidDevice(deviceId) {
+      let data = request.resource.data;
+      return hasOnlyAllowedFields([
+               'deviceId',
+               'deviceName',
+               'platform',
+               'fcmToken',
+               'isOnline',
+               'remoteMuted',
+               'lastSeen',
+               'telemetryEncrypted'
+             ]) &&
+             hasRequiredFields(['deviceId', 'deviceName', 'platform', 'isOnline', 'lastSeen']) &&
+             isBoundedString(data.deviceId, 1, 128) &&
+             data.deviceId == deviceId &&
+             data.deviceId == request.auth.uid &&
+             isBoundedString(data.deviceName, 1, 100) &&
+             data.platform is string &&
+             data.platform in ['android', 'ios'] &&
+             (!('fcmToken' in data) || data.fcmToken == null || isBoundedString(data.fcmToken, 0, 512)) &&
+             data.isOnline is bool &&
+             (!('remoteMuted' in data) || data.remoteMuted is bool) &&
+             data.lastSeen is timestamp &&
+             (!('telemetryEncrypted' in data) || isValidEncryptedEnvelope(data.telemetryEncrypted, 8192));
+    }
+
+    function isValidNotification(notificationId) {
+      let data = request.resource.data;
+      return hasOnlyAllowedFields(['id', 'senderDeviceId', 'envelope', 'createdAt', 'expiresAt']) &&
+             hasRequiredFields(['id', 'senderDeviceId', 'envelope', 'createdAt', 'expiresAt']) &&
+             isBoundedString(data.id, 1, 128) &&
+             data.id == notificationId &&
+             isBoundedString(data.senderDeviceId, 1, 128) &&
+             data.senderDeviceId == request.auth.uid &&
+             isValidEncryptedEnvelope(data.envelope, 65536) &&
+             data.createdAt is timestamp &&
+             data.createdAt == request.time &&
+             (data.expiresAt == null ||
+              (data.expiresAt is timestamp &&
+               data.expiresAt > request.time &&
+               data.expiresAt <= request.time + duration.value(35, 'd')));
+    }
+
+    function isValidPairingInvite() {
+      let data = request.resource.data;
+      return hasOnlyAllowedFields([
+               'pairId',
+               'hostUid',
+               'wrappedRoomKey',
+               'expiresAt',
+               'consumed',
+               'createdAt',
+               'consumedBy',
+               'consumedAt'
+             ]) &&
+             hasRequiredFields(['pairId', 'hostUid', 'wrappedRoomKey', 'expiresAt', 'consumed', 'createdAt']) &&
+             isBoundedString(data.pairId, 1, 128) &&
+             isBoundedString(data.hostUid, 1, 128) &&
+             isValidWrappedRoomKey(data.wrappedRoomKey) &&
+             data.expiresAt is timestamp &&
+             data.consumed is bool &&
+             data.createdAt is timestamp &&
+             ((!data.consumed && !('consumedBy' in data) && !('consumedAt' in data)) ||
+              (data.consumed &&
+               'consumedBy' in data &&
+               'consumedAt' in data &&
+               isBoundedString(data.consumedBy, 1, 128) &&
+               data.consumedAt is timestamp));
+    }
+
+    // ===========================================================
+    // Collection: pairs/{pairId}
+    // ===========================================================
+
+    match /pairs/{pairId} {
+      function isJoinPairUpdate() {
+        return resource.data.active == true &&
+               resource.data.memberIds.size() == 1 &&
+               !(request.auth.uid in resource.data.memberIds) &&
+               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds']) &&
+               request.resource.data.memberIds.size() == 2 &&
+               request.resource.data.memberIds.hasAll(resource.data.memberIds) &&
+               request.auth.uid in request.resource.data.memberIds;
+      }
+
+      function isLeavePairUpdate() {
+        return request.auth.uid in resource.data.memberIds &&
+               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds']) &&
+               request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1 &&
+               resource.data.memberIds.hasAll(request.resource.data.memberIds) &&
+               !(request.auth.uid in request.resource.data.memberIds);
+      }
+
+      function isRefreshRequestUpdate() {
+        return request.auth.uid in resource.data.memberIds &&
+               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['refreshRequestedAt', 'refreshRequestedBy']) &&
+               'refreshRequestedAt' in request.resource.data &&
+               'refreshRequestedBy' in request.resource.data &&
+               request.resource.data.refreshRequestedAt == request.time &&
+               request.resource.data.refreshRequestedBy == request.auth.uid;
+      }
+
+      // Members can read their own pair document; listing pairs is strictly forbidden.
+      allow get: if isAuthenticated() &&
+                    resource != null &&
+                    request.auth.uid in resource.data.memberIds;
+      allow list: if false;
+
+      // Host creates a new active pair with themselves as the sole member.
+      allow create: if isAuthenticated() &&
+                       hasOnlyAllowedFields(['pairId', 'createdBy', 'memberIds', 'createdAt', 'active']) &&
+                       isValidPair(pairId) &&
+                       request.resource.data.createdBy == request.auth.uid &&
+                       request.resource.data.memberIds == [request.auth.uid] &&
+                       request.resource.data.createdAt == request.time &&
+                       request.resource.data.active == true;
+
+      // Only 3 strict state transitions are permitted on a pair document.
+      allow update: if isAuthenticated() &&
+                       isValidPair(pairId) &&
+                       areImmutableFieldsUnchanged(['pairId', 'createdBy', 'createdAt', 'active']) &&
+                       (isJoinPairUpdate() || isLeavePairUpdate() || isRefreshRequestUpdate());
+
+      // Pair documents cannot be deleted directly by clients.
+      allow delete: if false;
+
+      // ---------------------------------------------------------
+      // Subcollection: pairs/{pairId}/devices/{deviceId}
+      // ---------------------------------------------------------
+      match /devices/{deviceId} {
+        allow read: if isPairMember(pairId);
+
+        allow create: if isPairMember(pairId) &&
+                         isOwner(deviceId) &&
+                         isValidDevice(deviceId) &&
+                         request.resource.data.lastSeen == request.time;
+
+        allow update: if isPairMember(pairId) &&
+                         isOwner(deviceId) &&
+                         isValidDevice(deviceId) &&
+                         areImmutableFieldsUnchanged(['deviceId']) &&
+                         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastSeen']) ||
+                          request.resource.data.lastSeen == request.time);
+
+        allow delete: if isPairMember(pairId) && isOwner(deviceId);
+      }
+
+      // ---------------------------------------------------------
+      // Subcollection: pairs/{pairId}/notifications/{notificationId}
+      // ---------------------------------------------------------
+      match /notifications/{notificationId} {
+        allow read: if isPairMember(pairId);
+
+        allow create: if isPairMember(pairId) &&
+                         isValidNotification(notificationId);
+
+        // Notifications are immutable once created.
+        allow update: if false;
+
+        // Pair members may delete notifications for retention cleanup or clearing history.
+        allow delete: if isPairMember(pairId);
+      }
+    }
+
+    // ===========================================================
+    // Collection: pairing_invites/{normalizedCode}
+    // ===========================================================
+
+    match /pairing_invites/{normalizedCode} {
+      // Authenticated users may fetch an invite ONLY by exact code if it is
+      // unconsumed and unexpired, or if they are the host. Listing is forbidden.
+      allow get: if isAuthenticated() &&
+                    resource != null &&
+                    ((resource.data.consumed == false && resource.data.expiresAt > request.time) ||
+                     resource.data.hostUid == request.auth.uid);
+      allow list: if false;
+
+      // Host creates an unconsumed, short-lived invite for a pair they belong to.
+      allow create: if isAuthenticated() &&
+                       normalizedCode.matches('^[A-Z0-9]{6,16}$') &&
+                       hasOnlyAllowedFields([
+                         'pairId',
+                         'hostUid',
+                         'wrappedRoomKey',
+                         'expiresAt',
+                         'consumed',
+                         'createdAt'
+                       ]) &&
+                       isValidPairingInvite() &&
+                       request.resource.data.hostUid == request.auth.uid &&
+                       request.resource.data.consumed == false &&
+                       request.resource.data.createdAt == request.time &&
+                       request.resource.data.expiresAt > request.time &&
+                       request.resource.data.expiresAt <= request.time + duration.value(30, 'm') &&
+                       isPairMember(request.resource.data.pairId);
+
+      // Joining peer consumes an unconsumed, unexpired invite after joining the pair.
+      allow update: if isAuthenticated() &&
+                       isValidPairingInvite() &&
+                       resource.data.consumed == false &&
+                       resource.data.expiresAt > request.time &&
+                       request.auth.uid != resource.data.hostUid &&
+                       isPairMember(resource.data.pairId) &&
+                       areImmutableFieldsUnchanged([
+                         'pairId',
+                         'hostUid',
+                         'wrappedRoomKey',
+                         'expiresAt',
+                         'createdAt'
+                       ]) &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'consumed',
+                         'consumedBy',
+                         'consumedAt'
+                       ]) &&
+                       request.resource.data.consumed == true &&
+                       request.resource.data.consumedBy == request.auth.uid &&
+                       request.resource.data.consumedAt == request.time;
+
+      // Only the host who created the invite may delete it.
+      allow delete: if isAuthenticated() &&
+                       resource.data.hostUid == request.auth.uid;
+    }
+
+    // ===========================================================
+    // Default Catch-All Deny
+    // ===========================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

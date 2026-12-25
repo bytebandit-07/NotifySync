@@ -1,0 +1,770 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gap/gap.dart';
+import 'package:notify_sync/core/theme/app_theme.dart';
+import 'package:notify_sync/features/settings/app_selection_screen.dart';
+import 'package:notify_sync/models/device_role_mode.dart';
+import 'package:notify_sync/services/app_providers.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+class SettingsTab extends ConsumerStatefulWidget {
+  const SettingsTab({super.key});
+
+  @override
+  ConsumerState<SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends ConsumerState<SettingsTab>
+    with WidgetsBindingObserver {
+  bool _listenerEnabled = false;
+  bool _postNotificationsGranted = false;
+  bool _hasPin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshStatuses();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshStatuses();
+    }
+  }
+
+  Future<void> _refreshStatuses() async {
+    bool listener = false;
+    bool notifPerm = false;
+    bool hasPin = false;
+    try {
+      listener = await ref
+          .read(nativeDeviceBridgeProvider)
+          .isNotificationListenerEnabled();
+    } catch (_) {}
+    try {
+      notifPerm = await Permission.notification.isGranted;
+    } catch (_) {}
+    try {
+      hasPin = await ref.read(appLockServiceProvider).hasPin();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _listenerEnabled = listener;
+      _postNotificationsGranted = notifPerm;
+      _hasPin = hasPin;
+    });
+  }
+
+  Future<void> _editDeviceName(String currentName) async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => _DeviceNameDialog(initialName: currentName),
+    );
+    if (result == null || result.isEmpty) return;
+    await ref.read(appSettingsProvider.notifier).setDeviceName(result);
+  }
+
+  Future<void> _pickRetentionPolicy(RetentionPolicy current) async {
+    final selected = await showModalBottomSheet<RetentionPolicy>(
+      context: context,
+      backgroundColor: AppTheme.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
+              child: Text(
+                'Auto-Cleanup Retention',
+                style: TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            for (final policy in RetentionPolicy.values)
+              ListTile(
+                title: Text(policy.label),
+                trailing: policy == current
+                    ? const Icon(
+                        Icons.check_rounded,
+                        color: AppTheme.electricBlue,
+                      )
+                    : null,
+                onTap: () => Navigator.pop(ctx, policy),
+              ),
+            const Gap(8),
+          ],
+        ),
+      ),
+    );
+    if (selected == null) return;
+    await ref.read(appSettingsProvider.notifier).setRetentionPolicy(selected);
+    await ref.read(syncEngineProvider).runRetentionCleanup();
+  }
+
+  Future<void> _confirmClearHistory() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Clear History'),
+        content: const Text(
+          'Delete synced notification history from this device only, or from both this device and the cloud?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, 'local'),
+            child: const Text('Local Only'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.errorRed,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () => Navigator.pop(ctx, 'cloud'),
+            child: const Text('Local + Cloud'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    await ref
+        .read(syncEngineProvider)
+        .clearHistory(clearCloud: choice == 'cloud');
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            choice == 'cloud'
+                ? 'Local and cloud history cleared'
+                : 'Local history cleared',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<bool> _showSetPinDialog() async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _SetPinDialog(
+        hasExistingPin: _hasPin,
+        onSavePin: (pin) => ref.read(appLockServiceProvider).setPin(pin),
+      ),
+    );
+
+    if (saved == true && mounted) {
+      setState(() => _hasPin = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('App PIN saved')),
+      );
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _toggleAppLock(bool enable) async {
+    if (enable && !_hasPin) {
+      final bioAvailable =
+          await ref.read(appLockServiceProvider).isBiometricAvailable();
+      if (!bioAvailable) {
+        final setPinOk = await _showSetPinDialog();
+        if (!setPinOk) return;
+      }
+    }
+    await ref.read(appSettingsProvider.notifier).setAppLockEnabled(enable);
+  }
+
+  Future<void> _confirmUnpair() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Unpair & Revoke?'),
+        content: const Text(
+          'This disconnects both phones, deletes the encryption key from this device, and stops syncing. You can pair again anytime.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.errorRed,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Unpair & Revoke'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await ref.read(pairingServiceProvider).unpairAndRevoke();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to unpair: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _requestNotificationPermission() async {
+    try {
+      final status = await Permission.notification.request();
+      if (!mounted) return;
+      setState(() => _postNotificationsGranted = status.isGranted);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            status.isGranted
+                ? 'Notification permission granted'
+                : 'Permission denied — enable it in Android Settings',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not request permission: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = ref.watch(appSettingsProvider);
+    final controller = ref.read(appSettingsProvider.notifier);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        children: [
+          // Device & Apps
+          const _SectionHeader('Device & Sync Filter'),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.smartphone_rounded),
+                  title: const Text('Device Name'),
+                  subtitle: Text(
+                    settings.deviceName.isEmpty
+                        ? 'My Phone'
+                        : settings.deviceName,
+                  ),
+                  trailing: const Icon(Icons.edit_outlined, size: 20),
+                  onTap: () => _editDeviceName(settings.deviceName),
+                ),
+                const Divider(indent: 56),
+                ListTile(
+                  leading: const Icon(Icons.apps_rounded),
+                  title: const Text('Target App Selection'),
+                  subtitle: Text(
+                    settings.allowAllApps
+                        ? 'All Apps'
+                        : '${settings.allowedPackages.length} app${settings.allowedPackages.length == 1 ? '' : 's'} allowed',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const AppSelectionScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          const Gap(20),
+
+          // History & Auto-Cleanup
+          const _SectionHeader('History & Auto-Cleanup'),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.auto_delete_outlined),
+                  title: const Text('Keep History For'),
+                  subtitle: Text(settings.retentionPolicy.label),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _pickRetentionPolicy(settings.retentionPolicy),
+                ),
+                const Divider(indent: 56),
+                ListTile(
+                  leading: const Icon(Icons.delete_outline_rounded),
+                  title: const Text('Clear Notification History'),
+                  subtitle: const Text('Remove local or cloud history'),
+                  onTap: _confirmClearHistory,
+                ),
+              ],
+            ),
+          ),
+          const Gap(20),
+
+          // Receiver Popups
+          const _SectionHeader('Receiver Popups'),
+          Card(
+            child: Column(
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.volume_up_outlined),
+                  title: const Text('Popup Sound'),
+                  subtitle: const Text('Play a sound when synced alerts arrive'),
+                  value: settings.popupSoundEnabled,
+                  onChanged: (v) => controller.setPopupSound(v),
+                ),
+                const Divider(indent: 56),
+                SwitchListTile(
+                  secondary: const Icon(Icons.visibility_off_outlined),
+                  title: const Text('Hide Content on Lockscreen'),
+                  subtitle: const Text(
+                    'Only show app name until your phone is unlocked',
+                  ),
+                  value: settings.hideContentOnLockscreen,
+                  onChanged: (v) => controller.setHideContentOnLockscreen(v),
+                ),
+              ],
+            ),
+          ),
+          const Gap(20),
+
+          // Smart Alerts
+          const _SectionHeader('Smart Alerts'),
+          Card(
+            child: Column(
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.battery_alert_outlined),
+                  title: const Text('Low Battery Alert (<20%)'),
+                  subtitle: const Text('Notify when paired phone battery is low'),
+                  value: settings.lowBatteryAlert,
+                  onChanged: (v) => controller.setLowBatteryAlert(v),
+                ),
+                const Divider(indent: 56),
+                SwitchListTile(
+                  secondary: const Icon(Icons.battery_charging_full_rounded),
+                  title: const Text('Full Charge Alert (100%)'),
+                  subtitle: const Text('Notify when paired phone is fully charged'),
+                  value: settings.fullChargeAlert,
+                  onChanged: (v) => controller.setFullChargeAlert(v),
+                ),
+                const Divider(indent: 56),
+                SwitchListTile(
+                  secondary: const Icon(Icons.cloud_off_rounded),
+                  title: const Text('Device Offline Alert'),
+                  subtitle: const Text(
+                    'Notify if paired phone stops checking in',
+                  ),
+                  value: settings.offlineAlert,
+                  onChanged: (v) => controller.setOfflineAlert(v),
+                ),
+              ],
+            ),
+          ),
+          const Gap(20),
+
+          // OEM Battery & Permissions Wizard
+          const _SectionHeader('OEM Battery & Permissions Wizard'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Keep NotifySync running reliably in the background across Samsung, Huawei, and Android 13+ devices.',
+                    style: TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 13,
+                      height: 1.35,
+                    ),
+                  ),
+                  const Gap(14),
+                  _WizardItem(
+                    title: 'Notification Access',
+                    description:
+                        'Required to read and forward incoming notifications.',
+                    done: _listenerEnabled,
+                    actionLabel: _listenerEnabled ? 'Granted' : 'Open Settings',
+                    onPressed: () => ref
+                        .read(nativeDeviceBridgeProvider)
+                        .openNotificationListenerSettings(),
+                  ),
+                  const Gap(12),
+                  _WizardItem(
+                    title: 'Android 13+ Notification Permission',
+                    description:
+                        'Allows NotifySync to display synced alerts and status.',
+                    done: _postNotificationsGranted,
+                    actionLabel:
+                        _postNotificationsGranted ? 'Allowed' : 'Allow',
+                    onPressed: _requestNotificationPermission,
+                  ),
+                  const Gap(12),
+                  _WizardItem(
+                    title: 'Samsung S10 (Android 11)',
+                    description:
+                        'Device care -> Battery -> Background usage limits -> Never sleeping apps -> add NotifySync.',
+                    done: false,
+                    actionLabel: 'Battery Settings',
+                    onPressed: () => ref
+                        .read(nativeDeviceBridgeProvider)
+                        .openOemBatterySettings(),
+                  ),
+                  const Gap(12),
+                  _WizardItem(
+                    title: 'Huawei EMUI 9.1 (Protected Apps)',
+                    description:
+                        'Settings -> Battery -> App launch -> NotifySync -> Manage manually: enable Auto-launch, Secondary launch & Run in background.',
+                    done: false,
+                    actionLabel: 'App Launch',
+                    onPressed: () => ref
+                        .read(nativeDeviceBridgeProvider)
+                        .openOemBatterySettings(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const Gap(20),
+
+          // Security & Pairing
+          const _SectionHeader('Security'),
+          Card(
+            child: Column(
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.fingerprint_rounded),
+                  title: const Text('Biometric / PIN App Lock'),
+                  subtitle: const Text(
+                    'Require unlock when opening or resuming NotifySync',
+                  ),
+                  value: settings.appLockEnabled,
+                  onChanged: _toggleAppLock,
+                ),
+                const Divider(indent: 56),
+                ListTile(
+                  leading: const Icon(Icons.pin_outlined),
+                  title: Text(_hasPin ? 'Change PIN' : 'Set PIN'),
+                  subtitle: Text(
+                    _hasPin ? 'PIN fallback is active' : 'No PIN configured',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _showSetPinDialog,
+                ),
+                if (_hasPin) ...[
+                  const Divider(indent: 56),
+                  ListTile(
+                    leading: const Icon(Icons.lock_reset_rounded),
+                    title: const Text('Remove PIN'),
+                    onTap: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      await ref.read(appLockServiceProvider).clearPin();
+                      if (!mounted) return;
+                      setState(() => _hasPin = false);
+                      messenger.showSnackBar(
+                        const SnackBar(content: Text('PIN removed')),
+                      );
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Gap(16),
+          OutlinedButton.icon(
+            onPressed: _confirmUnpair,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.errorRed,
+              side: BorderSide(
+                color: AppTheme.errorRed.withValues(alpha: 0.6),
+              ),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+            icon: const Icon(Icons.link_off_rounded),
+            label: const Text('Unpair & Revoke'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  final String title;
+
+  const _SectionHeader(this.title);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Text(
+        title.toUpperCase(),
+        style: const TextStyle(
+          color: AppTheme.textSecondary,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+        ),
+      ),
+    );
+  }
+}
+
+class _WizardItem extends StatelessWidget {
+  final String title;
+  final String description;
+  final bool done;
+  final String actionLabel;
+  final VoidCallback onPressed;
+
+  const _WizardItem({
+    required this.title,
+    required this.description,
+    required this.done,
+    required this.actionLabel,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.cardElevated,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: done
+              ? AppTheme.onlineGreen.withValues(alpha: 0.35)
+              : Colors.white.withValues(alpha: 0.06),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                done
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 18,
+                color: done ? AppTheme.onlineGreen : AppTheme.electricBlue,
+              ),
+              const Gap(8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Gap(6),
+          Text(
+            description,
+            style: const TextStyle(
+              color: AppTheme.textSecondary,
+              fontSize: 12,
+              height: 1.35,
+            ),
+          ),
+          const Gap(10),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton(
+              onPressed: onPressed,
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
+              child: Text(actionLabel),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DeviceNameDialog extends StatefulWidget {
+  final String initialName;
+
+  const _DeviceNameDialog({required this.initialName});
+
+  @override
+  State<_DeviceNameDialog> createState() => _DeviceNameDialogState();
+}
+
+class _DeviceNameDialogState extends State<_DeviceNameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Device Name'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(
+          labelText: 'Nickname',
+          hintText: 'e.g. Samsung S10',
+        ),
+        onSubmitted: (value) => Navigator.pop(context, value.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text.trim()),
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SetPinDialog extends StatefulWidget {
+  final bool hasExistingPin;
+  final Future<void> Function(String pin) onSavePin;
+
+  const _SetPinDialog({
+    required this.hasExistingPin,
+    required this.onSavePin,
+  });
+
+  @override
+  State<_SetPinDialog> createState() => _SetPinDialogState();
+}
+
+class _SetPinDialogState extends State<_SetPinDialog> {
+  final TextEditingController _pinController = TextEditingController();
+  final TextEditingController _confirmController = TextEditingController();
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _pinController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final pin = _pinController.text.trim();
+    final confirm = _confirmController.text.trim();
+    if (pin.length < 4) {
+      setState(() => _error = 'PIN must be at least 4 digits.');
+      return;
+    }
+    if (pin != confirm) {
+      setState(() => _error = 'PINs do not match.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onSavePin(pin);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = 'Failed to save PIN.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.hasExistingPin ? 'Change App PIN' : 'Set App PIN'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _pinController,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            maxLength: 8,
+            decoration: const InputDecoration(
+              labelText: 'New PIN (4-8 digits)',
+              counterText: '',
+            ),
+          ),
+          const Gap(12),
+          TextField(
+            controller: _confirmController,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            maxLength: 8,
+            decoration: InputDecoration(
+              labelText: 'Confirm PIN',
+              counterText: '',
+              errorText: _error,
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _submit,
+          child: const Text('Save PIN'),
+        ),
+      ],
+    );
+  }
+}

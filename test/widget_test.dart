@@ -1,30 +1,132 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:hive/hive.dart';
+import 'package:notify_sync/features/dashboard/home_shell.dart';
+import 'package:notify_sync/features/pairing/pairing_screen.dart';
 import 'package:notify_sync/main.dart';
+import 'package:notify_sync/models/pair_models.dart';
+import 'package:notify_sync/models/synced_notification.dart';
+import 'package:notify_sync/services/app_providers.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  late Directory tempDir;
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  setUpAll(() async {
+    tempDir = await Directory.systemTemp.createTemp('notifysync_widget_test_');
+    Hive.init(tempDir.path);
+    await Hive.openBox<dynamic>('app_settings');
+    await Hive.openBox<dynamic>('notifications');
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+  tearDownAll(() async {
+    await Hive.close();
+    if (tempDir.existsSync()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+  final samplePeer = PairedDeviceInfo(
+    deviceId: 'peer-1',
+    deviceName: 'Huawei Nova',
+    platform: 'android',
+    isOnline: true,
+    remoteMuted: false,
+    lastSeen: DateTime(2026, 12, 25, 11, 55),
+    telemetry: DeviceTelemetry(
+      batteryLevel: 82,
+      isCharging: true,
+      chargingType: 'ac',
+      wifiConnected: true,
+      wifiSsid: 'HomeWiFi',
+      mobileDataConnected: false,
+      signalLevel: 4,
+      simState: 'ready',
+      carrierName: 'Jazz',
+      ringerMode: 'normal',
+      deviceModel: 'Nova 3i',
+      androidVersion: '9',
+      updatedAt: DateTime(2026, 12, 25, 11, 55),
+    ),
+  );
+
+  final sampleSession = PairSession(
+    pairId: 'pair-123',
+    myDeviceId: 'me-1',
+    myDeviceName: 'Samsung S10',
+    peer: samplePeer,
+    pairedAt: DateTime(2026, 12, 25, 10, 0),
+  );
+
+  final sampleNotification = SyncedNotification(
+    id: 'n1',
+    senderDeviceId: 'peer-1',
+    senderDeviceName: 'Huawei Nova',
+    packageName: 'com.whatsapp',
+    appName: 'WhatsApp',
+    title: 'Bob',
+    content: 'On my way!',
+    timestamp: DateTime(2026, 12, 25, 11, 50),
+    isIncoming: true,
+  );
+
+  testWidgets('NotifySyncApp shows PairingScreen when unpaired',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pairSessionProvider.overrideWith((ref) => Stream.value(null)),
+        ],
+        child: const NotifySyncApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PairingScreen), findsOneWidget);
+    expect(find.byType(HomeShell), findsNothing);
+    expect(find.text('Show Code (Host)'), findsOneWidget);
+    expect(find.text('Connect (Join)'), findsOneWidget);
+  });
+
+  testWidgets('NotifySyncApp shows HomeShell and navigates tabs when paired',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pairSessionProvider.overrideWith((ref) => Stream.value(sampleSession)),
+          peerDeviceProvider.overrideWith((ref) => Stream.value(samplePeer)),
+          notificationFeedProvider
+              .overrideWith((ref) => Stream.value([sampleNotification])),
+        ],
+        child: const NotifySyncApp(),
+      ),
+    );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.byType(HomeShell), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Feed'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
+
+    // Peer telemetry card renders expected status values.
+    expect(find.text('Huawei Nova'), findsWidgets);
+    expect(find.text('82%'), findsOneWidget);
+
+    // Navigate to Feed tab.
+    await tester.tap(find.text('Feed'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('All'), findsOneWidget);
+    expect(find.text('On my way!'), findsWidgets);
+
+    // Navigate to Settings tab.
+    await tester.tap(find.text('Settings'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('HISTORY & AUTO-CLEANUP'), findsOneWidget);
+    expect(find.text('Keep History For'), findsOneWidget);
   });
 }
