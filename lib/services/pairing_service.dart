@@ -24,6 +24,7 @@ class PairingService {
   final Random _random = Random.secure();
   final StreamController<PairSession?> _sessionController =
       StreamController<PairSession?>.broadcast();
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _hostWaitSub;
 
   bool get _firebaseReady => Firebase.apps.isNotEmpty;
 
@@ -115,6 +116,7 @@ class PairingService {
       pairId: pairId,
       myDeviceId: uid,
       pairedAt: now,
+      isCompleted: false,
     );
     await _settings.setRoomKeyCache(roomKey);
     await _settings.setDeviceName(deviceName);
@@ -127,13 +129,36 @@ class PairingService {
       'exp': expiresAt.toUtc().millisecondsSinceEpoch,
     });
 
-    _emitCurrentSession();
+    // Stay on PairingScreen until Phone 2 joins pairs/{pairId}.memberIds.
+    _watchForPeerJoin(pairId);
 
     return PairingInvite(
       pairId: pairId,
       manualCode: manualCode,
       qrPayload: qrPayload,
       expiresAt: expiresAt,
+    );
+  }
+
+  void _watchForPeerJoin(String pairId) {
+    _hostWaitSub?.cancel();
+    _hostWaitSub = _db
+        .collection('pairs')
+        .doc(pairId)
+        .snapshots()
+        .listen(
+      (doc) async {
+        final data = doc.data();
+        if (data == null) return;
+        final members = data['memberIds'];
+        if (members is List && members.length >= 2) {
+          await _hostWaitSub?.cancel();
+          _hostWaitSub = null;
+          await _settings.setPairCompleted(true);
+          _emitCurrentSession();
+        }
+      },
+      onError: (_) {},
     );
   }
 
@@ -245,11 +270,15 @@ class PairingService {
       'lastSeen': FieldValue.serverTimestamp(),
     });
 
+    await _hostWaitSub?.cancel();
+    _hostWaitSub = null;
+
     await _crypto.saveRoomKey(roomKey);
     await _settings.savePairMetadata(
       pairId: pairId,
       myDeviceId: uid,
       pairedAt: now,
+      isCompleted: true,
     );
     await _settings.setRoomKeyCache(roomKey);
     await _settings.setDeviceName(safeName);
@@ -265,6 +294,9 @@ class PairingService {
   }
 
   Future<void> unpairAndRevoke() async {
+    await _hostWaitSub?.cancel();
+    _hostWaitSub = null;
+
     final pairId = _settings.getPairIdSync() ?? await _settings.getPairId();
     if (_firebaseReady && pairId != null && _auth.currentUser != null) {
       final uid = _auth.currentUser!.uid;
@@ -307,7 +339,7 @@ class PairingService {
     final myUid = _settings.getMyDeviceIdSync();
     final settings = await _settings.load();
 
-    if (pairId != null && myUid != null) {
+    if (pairId != null && myUid != null && _settings.isPairCompletedSync()) {
       yield PairSession(
         pairId: pairId,
         myDeviceId: myUid,
@@ -415,6 +447,8 @@ class PairingService {
   }
 
   void dispose() {
+    _hostWaitSub?.cancel();
+    _hostWaitSub = null;
     _sessionController.close();
   }
 }

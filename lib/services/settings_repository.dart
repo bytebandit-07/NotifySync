@@ -101,6 +101,7 @@ class SettingsRepository {
   static const String kPairedAt = 'paired_at';
   static const String kMyDeviceId = 'my_device_id';
   static const String kRoomKeyCache = 'room_key_cache';
+  static const String kPairCompleted = 'pair_completed';
 
   Future<Box<dynamic>> _openBox() async {
     if (Hive.isBoxOpen(boxName)) {
@@ -186,18 +187,30 @@ class SettingsRepository {
     required String pairId,
     required String myDeviceId,
     required DateTime pairedAt,
+    bool isCompleted = true,
   }) async {
     final box = await _openBox();
     await box.putAll({
       kPairId: pairId,
       kMyDeviceId: myDeviceId,
       kPairedAt: pairedAt.toUtc().toIso8601String(),
+      kPairCompleted: isCompleted,
     });
+  }
+
+  Future<void> setPairCompleted(bool completed) async {
+    final box = await _openBox();
+    await box.put(kPairCompleted, completed);
+  }
+
+  bool isPairCompletedSync() {
+    if (!Hive.isBoxOpen(boxName)) return false;
+    return Hive.box<dynamic>(boxName).get(kPairCompleted) as bool? ?? false;
   }
 
   Future<void> clearPairMetadata() async {
     final box = await _openBox();
-    await box.deleteAll([kPairId, kPairedAt, kRoomKeyCache]);
+    await box.deleteAll([kPairId, kPairedAt, kRoomKeyCache, kPairCompleted]);
   }
 
   String? getPairIdSync() {

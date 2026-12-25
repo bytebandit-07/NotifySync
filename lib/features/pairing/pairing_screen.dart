@@ -527,6 +527,30 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                   ],
                 ),
               ),
+              if (!isExpired) ...[
+                const Gap(14),
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    Gap(10),
+                    Flexible(
+                      child: Text(
+                        'Waiting for your other phone to connect...',
+                        style: TextStyle(
+                          color: AppTheme.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const Gap(16),
 
               OutlinedButton.icon(

@@ -138,6 +138,18 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     }
   }
 
+  Future<void> _repairOrShowCode() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(pairingServiceProvider).unpairAndRevoke();
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not reset pairing: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
@@ -206,6 +218,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
               refreshing: _refreshingPeer,
               onRefresh: _refreshPeerStatus,
               onToggleMute: _togglePeerMuted,
+              onRepair: _repairOrShowCode,
             ),
             const Gap(16),
 
@@ -502,6 +515,7 @@ class _PeerStatusCard extends StatelessWidget {
   final bool refreshing;
   final VoidCallback onRefresh;
   final ValueChanged<bool> onToggleMute;
+  final VoidCallback onRepair;
 
   const _PeerStatusCard({
     required this.peer,
@@ -509,6 +523,7 @@ class _PeerStatusCard extends StatelessWidget {
     required this.refreshing,
     required this.onRefresh,
     required this.onToggleMute,
+    required this.onRepair,
   });
 
   String _formatLastSeen(DateTime? lastSeen) {
@@ -652,6 +667,17 @@ class _PeerStatusCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (peer == null) ...[
+              const Gap(10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: onRepair,
+                  icon: const Icon(Icons.qr_code_rounded, size: 18),
+                  label: const Text('Re-pair / Show Pairing Code'),
+                ),
+              ),
+            ],
           ],
         ),
       ),
