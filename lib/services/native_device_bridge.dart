@@ -6,6 +6,7 @@ class NativeDeviceBridge {
       : _channel = channel ?? const MethodChannel(_channelName);
 
   static const String _channelName = 'com.batman.notify_sync/device';
+  static final Map<String, String> _appNameCache = <String, String>{};
   final MethodChannel _channel;
 
   Future<DeviceTelemetry> getDeviceTelemetry() async {
@@ -32,14 +33,42 @@ class NativeDeviceBridge {
         {'includeSystem': includeSystem},
       );
       if (result == null) return const [];
-      return result
+      final apps = result
           .whereType<Map>()
           .map((e) => InstalledAppInfo.fromMap(Map<String, dynamic>.from(e)))
           .where((e) => e.packageName.isNotEmpty)
           .toList(growable: false);
+      for (final app in apps) {
+        if (app.appName.isNotEmpty) {
+          _appNameCache[app.packageName] = app.appName;
+        }
+      }
+      return apps;
     } catch (_) {
       return const [];
     }
+  }
+
+  Future<String> getAppName(String packageName) async {
+    final pkg = packageName.trim();
+    if (pkg.isEmpty) return 'App';
+    final cached = _appNameCache[pkg];
+    if (cached != null && cached.isNotEmpty) return cached;
+
+    try {
+      final label = await _channel.invokeMethod<String>(
+        'getAppName',
+        {'packageName': pkg},
+      );
+      if (label != null && label.trim().isNotEmpty) {
+        final clean = label.trim();
+        _appNameCache[pkg] = clean;
+        return clean;
+      }
+    } catch (_) {}
+
+    final fallback = pkg.split('.').last;
+    return fallback.isNotEmpty ? fallback : pkg;
   }
 
   Future<Uint8List?> getAppIcon(String packageName) async {

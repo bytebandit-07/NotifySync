@@ -71,6 +71,18 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
             }
 
+            "getAppName" -> {
+                val packageName = call.argument<String>("packageName")
+                if (packageName.isNullOrBlank()) {
+                    result.success(null)
+                    return
+                }
+                executor.execute {
+                    val label = fetchAppName(packageName)
+                    mainHandler.post { result.success(label) }
+                }
+            }
+
             "getAppIcon" -> {
                 val packageName = call.argument<String>("packageName")
                 if (packageName.isNullOrBlank()) {
@@ -391,6 +403,24 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         } catch (_: Throwable) {
         }
         return results
+    }
+
+    private fun fetchAppName(targetPackage: String): String? {
+        return try {
+            val pm = applicationContext.packageManager
+            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(
+                    targetPackage,
+                    PackageManager.ApplicationInfoFlags.of(0L)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(targetPackage, 0)
+            }
+            pm.getApplicationLabel(appInfo).toString().takeIf { it.isNotBlank() }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun fetchAppIconPng(targetPackage: String): ByteArray? {

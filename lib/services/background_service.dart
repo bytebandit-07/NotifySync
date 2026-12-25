@@ -93,13 +93,60 @@ void onStart(ServiceInstance service) async {
   );
   const uuid = Uuid();
 
-  SyncedNotification? lastSent;
+  AppSettingsState currentSettings = await settingsRepo.load();
+  bool peerMutedMe = false;
+  final List<SyncedNotification> recentSent = <SyncedNotification>[];
+
   StreamSubscription? notifSub;
   StreamSubscription? cloudSub;
+  StreamSubscription? peerMuteSub;
   Timer? heartbeatTimer;
   Timer? cleanupTimer;
 
-  // Listen for incoming notifications from paired peer.
+  // Receive live settings updates from the UI isolate so changes apply instantly.
+  service.on('settingsUpdated').listen((event) async {
+    if (event == null) return;
+    try {
+      final previousName = currentSettings.deviceName;
+      currentSettings =
+          AppSettingsState.fromMap(Map<String, dynamic>.from(event));
+      await settingsRepo.save(currentSettings);
+      if (currentSettings.deviceName != previousName) {
+        unawaited(telemetryService.uploadMyTelemetry());
+      }
+    } catch (_) {}
+  });
+
+  // Watch PEER's remoteMuted flag in Firestore (only pause outgoing when peer muted us).
+  void attachPeerMuteListener() {
+    if (peerMuteSub != null || Firebase.apps.isEmpty) return;
+    final pairId = settingsRepo.getPairIdSync();
+    final myUid = settingsRepo.getMyDeviceIdSync() ??
+        FirebaseAuth.instance.currentUser?.uid;
+    if (pairId == null || myUid == null) return;
+
+    peerMuteSub = FirebaseFirestore.instance
+        .collection('pairs')
+        .doc(pairId)
+        .collection('devices')
+        .snapshots()
+        .listen(
+      (snapshot) {
+        bool muted = false;
+        for (final doc in snapshot.docs) {
+          if (doc.id == myUid) continue;
+          if (doc.data()['remoteMuted'] == true) {
+            muted = true;
+            break;
+          }
+        }
+        peerMutedMe = muted;
+      },
+      onError: (_) {},
+    );
+  }
+
+  // Listen for notifications from paired peer (and own sent items for cross-isolate consistency).
   void attachCloudListener() {
     if (cloudSub != null || Firebase.apps.isEmpty) return;
     final pairId = settingsRepo.getPairIdSync();
@@ -118,8 +165,16 @@ void onStart(ServiceInstance service) async {
           if (change.type == DocumentChangeType.added) {
             final data = change.doc.data();
             if (data != null) {
-              await syncEngine.handleIncomingDocument(change.doc.id, data);
-              service.invoke('update');
+              final saved = await syncEngine.handleIncomingDocument(
+                change.doc.id,
+                data,
+                showPopup: true,
+                settingsOverride: currentSettings,
+              );
+              if (saved != null) {
+                service.invoke('notificationSynced', saved.toMap());
+                service.invoke('update');
+              }
             }
           }
         }
@@ -128,6 +183,7 @@ void onStart(ServiceInstance service) async {
     );
   }
 
+  attachPeerMuteListener();
   attachCloudListener();
   telemetryService.listenForRefreshCommands();
   unawaited(telemetryService.uploadMyTelemetry());
@@ -135,6 +191,7 @@ void onStart(ServiceInstance service) async {
   // Periodic telemetry heartbeat (every 5 minutes).
   heartbeatTimer = Timer.periodic(const Duration(minutes: 5), (_) {
     unawaited(telemetryService.uploadMyTelemetry());
+    attachPeerMuteListener();
     attachCloudListener();
   });
 
@@ -150,7 +207,6 @@ void onStart(ServiceInstance service) async {
       if (pkg == null || pkg.isEmpty) return;
       if (event.hasRemoved == true) return;
 
-      final settings = await settingsRepo.load();
       final title = (event.title ?? '').trim();
       final content = (event.content ?? '').trim();
 
@@ -158,19 +214,19 @@ void onStart(ServiceInstance service) async {
         packageName: pkg,
         title: title,
         content: content,
-        allowAllApps: settings.allowAllApps,
-        allowedPackages: settings.allowedPackages,
-        direction: settings.syncDirection,
+        allowAllApps: currentSettings.allowAllApps,
+        allowedPackages: currentSettings.allowedPackages,
+        direction: currentSettings.syncDirection,
         isOngoing: event.onGoing ?? false,
-        remotePeerMuted: settings.remotePeerMuted,
+        remotePeerMuted: peerMutedMe,
       );
       if (!shouldSend) return;
 
-      if (NotificationFilterHelper.isConsecutiveDuplicate(
+      if (NotificationFilterHelper.isRecentDuplicate(
         packageName: pkg,
         title: title,
         content: content,
-        lastNotification: lastSent,
+        recentItems: recentSent,
       )) {
         return;
       }
@@ -180,24 +236,30 @@ void onStart(ServiceInstance service) async {
               ? FirebaseAuth.instance.currentUser?.uid
               : null) ??
           'local';
+      final friendlyAppName = await bridge.getAppName(pkg);
 
       final outgoing = SyncedNotification(
         id: uuid.v4(),
         senderDeviceId: myUid,
-        senderDeviceName: settings.deviceName,
+        senderDeviceName: currentSettings.deviceName,
         packageName: pkg,
-        appName: pkg.split('.').last,
+        appName: friendlyAppName,
         title: title,
         content: content,
         timestamp: DateTime.now(),
         isIncoming: false,
       );
-      lastSent = outgoing;
+
+      recentSent.insert(0, outgoing);
+      if (recentSent.length > 30) {
+        recentSent.removeLast();
+      }
 
       try {
         await syncEngine.recordLocalOutgoing(outgoing);
-        await syncEngine.uploadOutgoingNotification(outgoing);
+        service.invoke('notificationSynced', outgoing.toMap());
         service.invoke('update');
+        await syncEngine.uploadOutgoingNotification(outgoing);
       } catch (_) {}
     },
     onError: (_) {},
@@ -208,6 +270,7 @@ void onStart(ServiceInstance service) async {
     cleanupTimer?.cancel();
     await notifSub?.cancel();
     await cloudSub?.cancel();
+    await peerMuteSub?.cancel();
     telemetryService.dispose();
     syncEngine.dispose();
     try {

@@ -129,15 +129,25 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
   }
 
   Future<void> _togglePeerMuted(bool muted) async {
+    final messenger = ScaffoldMessenger.of(context);
     try {
       await ref.read(appSettingsProvider.notifier).setRemotePeerMuted(muted);
       await ref.read(pairingServiceProvider).setPeerMuted(muted);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            muted
+                ? 'Muted incoming alerts from peer'
+                : 'Unmuted incoming alerts from peer',
+          ),
+        ),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not update remote mute: $e')),
-        );
-      }
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not update remote mute: $e')),
+      );
     }
   }
 
@@ -217,7 +227,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
             // Paired Phone Live Status Card
             _PeerStatusCard(
               peer: peer,
-              remoteMuted: settings.remotePeerMuted || (peer?.remoteMuted ?? false),
+              remoteMuted: settings.remotePeerMuted,
               refreshing: _refreshingPeer,
               onRefresh: _refreshPeerStatus,
               onToggleMute: _togglePeerMuted,

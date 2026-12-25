@@ -24,6 +24,11 @@ class NotificationFilterHelper {
     'com.google.android.gms',
   };
 
+  static final RegExp _groupSummaryPattern = RegExp(
+    r'^\d+\s+messages?\s+from\s+\d+\s+chats?$',
+    caseSensitive: false,
+  );
+
   /// Returns true when the notification should be forwarded to the paired peer.
   static bool shouldForward({
     required String packageName,
@@ -47,6 +52,11 @@ class NotificationFilterHelper {
     final cleanContent = content?.trim() ?? '';
     if (cleanTitle.isEmpty && cleanContent.isEmpty) return false;
 
+    // Filter Android/WhatsApp group summary & checking noise.
+    if (_isGroupSummaryNoise(cleanTitle) || _isGroupSummaryNoise(cleanContent)) {
+      return false;
+    }
+
     // Filter ongoing system noise (e.g. battery status, media progress, foreground service bar).
     if (isOngoing && _noisySystemPackages.contains(pkg)) return false;
     if (isOngoing && allowAllApps) return false;
@@ -57,6 +67,14 @@ class NotificationFilterHelper {
     }
 
     return true;
+  }
+
+  static bool _isGroupSummaryNoise(String text) {
+    if (text.isEmpty) return false;
+    if (_groupSummaryPattern.hasMatch(text)) return true;
+    final lower = text.toLowerCase();
+    if (lower.contains('checking for new messages')) return true;
+    return false;
   }
 
   /// Returns true if [candidate] duplicates the most recent logged notification.
@@ -76,6 +94,31 @@ class NotificationFilterHelper {
 
     final reference = now ?? DateTime.now();
     return reference.difference(lastNotification.timestamp).abs() <= window;
+  }
+
+  /// Returns true if a notification with the same package/title/content appeared
+  /// within the last [window] across the most recent 30 items.
+  static bool isRecentDuplicate({
+    required String packageName,
+    required String title,
+    required String content,
+    required List<SyncedNotification> recentItems,
+    Duration window = const Duration(minutes: 5),
+    DateTime? now,
+  }) {
+    if (recentItems.isEmpty) return false;
+    final reference = now ?? DateTime.now();
+    final checkCount = recentItems.length < 30 ? recentItems.length : 30;
+    for (var i = 0; i < checkCount; i++) {
+      final item = recentItems[i];
+      if (item.packageName == packageName &&
+          item.title == title &&
+          item.content == content &&
+          reference.difference(item.timestamp).abs() <= window) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Filters out notifications older than the [policy] retention cutoff.
@@ -111,6 +154,7 @@ class SyncEngine {
 
   bool _popupChannelReady = false;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _cloudSub;
+  StreamSubscription<Map<String, dynamic>?>? _bgNotifSub;
   final StreamController<List<SyncedNotification>> _feedController =
       StreamController<List<SyncedNotification>>.broadcast();
 
@@ -166,16 +210,21 @@ class SyncEngine {
     _feedController.add(List<SyncedNotification>.unmodifiable(items));
   }
 
-  Future<void> recordLocalOutgoing(SyncedNotification notification) async {
+  Future<void> mergeIntoLocalHistory(SyncedNotification notification) async {
     final items = List<SyncedNotification>.from(await loadLocalHistory());
     if (items.any((e) => e.id == notification.id)) return;
     items.insert(0, notification);
+    items.sort((a, b) => b.timestamp.compareTo(a.timestamp));
     final settings = await _settings.load();
     final pruned = NotificationFilterHelper.applyRetentionPolicy(
       items,
       settings.retentionPolicy,
     );
     await _saveLocalHistory(pruned);
+  }
+
+  Future<void> recordLocalOutgoing(SyncedNotification notification) async {
+    await mergeIntoLocalHistory(notification);
   }
 
   Future<void> uploadOutgoingNotification(SyncedNotification notification) async {
@@ -206,42 +255,45 @@ class SyncEngine {
     return Timestamp.fromDate(DateTime.now().add(duration));
   }
 
-  Future<void> handleIncomingDocument(
+  Future<SyncedNotification?> handleIncomingDocument(
     String docId,
     Map<String, dynamic> data, {
     bool showPopup = true,
+    AppSettingsState? settingsOverride,
   }) async {
-    final settings = await _settings.load();
-    if (!settings.syncDirection.canReceive) return;
-
+    final settings = settingsOverride ?? await _settings.load();
     final myUid = _settings.getMyDeviceIdSync() ??
         (_firebaseReady ? _auth.currentUser?.uid : null);
     final senderUid = data['senderDeviceId'] as String?;
-    if (myUid != null && senderUid == myUid) return;
+    final isOwnSent = myUid != null && senderUid == myUid;
+
+    if (!isOwnSent && !settings.syncDirection.canReceive) {
+      return null;
+    }
 
     final roomKey = await _crypto.loadRoomKey();
     final envelopeRaw = data['envelope'];
-    if (roomKey == null || envelopeRaw is! Map) return;
+    if (roomKey == null || envelopeRaw is! Map) return null;
 
-    SyncedNotification incoming;
+    SyncedNotification decodedNotification;
     try {
       final decrypted = await _crypto.decryptMap(
         Map<String, dynamic>.from(envelopeRaw),
         roomKey,
       );
-      incoming = SyncedNotification.fromMap({
+      decodedNotification = SyncedNotification.fromMap({
         ...decrypted,
         'id': docId,
-        'isIncoming': true,
+        'isIncoming': !isOwnSent,
       });
     } catch (_) {
-      return;
+      return null;
     }
 
     final current = List<SyncedNotification>.from(await loadLocalHistory());
-    if (current.any((item) => item.id == incoming.id)) return;
+    if (current.any((item) => item.id == decodedNotification.id)) return null;
 
-    current.insert(0, incoming);
+    current.insert(0, decodedNotification);
     current.sort((a, b) => b.timestamp.compareTo(a.timestamp));
     final pruned = NotificationFilterHelper.applyRetentionPolicy(
       current,
@@ -249,9 +301,15 @@ class SyncEngine {
     );
     await _saveLocalHistory(pruned);
 
-    if (showPopup) {
-      await showMirroredPopup(incoming, settings);
+    // Never show a popup for our own sent items, or when popups are off / peer is muted.
+    if (!isOwnSent &&
+        showPopup &&
+        settings.showSystemPopups &&
+        !settings.remotePeerMuted) {
+      await showMirroredPopup(decodedNotification, settings);
     }
+
+    return decodedNotification;
   }
 
   Future<void> showMirroredPopup(
@@ -279,9 +337,15 @@ class SyncEngine {
       groupKey: 'com.batman.notify_sync.MIRRORED',
     );
 
+    // Deterministic ID per peer+app so repeated alerts update 1 clean notification
+    // instead of flooding the status bar.
+    final notificationId =
+        '${notification.senderDeviceId}:${notification.packageName}'.hashCode &
+            0x7fffffff;
+
     try {
       await _localNotifications.show(
-        id: notification.id.hashCode & 0x7fffffff,
+        id: notificationId,
         title: title,
         body: body,
         notificationDetails: NotificationDetails(android: androidDetails),
@@ -292,10 +356,30 @@ class SyncEngine {
   }
 
   Stream<List<SyncedNotification>> watchNotifications() async* {
+    _startBackgroundBridgeListener();
     _startCloudListenerIfPossible();
     yield await loadLocalHistory();
 
     yield* _feedController.stream;
+  }
+
+  void _startBackgroundBridgeListener() {
+    if (_bgNotifSub != null) return;
+    try {
+      _bgNotifSub = FlutterBackgroundService().on('notificationSynced').listen(
+        (event) async {
+          if (event == null) return;
+          try {
+            final notif =
+                SyncedNotification.fromMap(Map<String, dynamic>.from(event));
+            await mergeIntoLocalHistory(notif);
+          } catch (_) {}
+        },
+        onError: (_) {},
+      );
+    } catch (_) {
+      // Safe fallback in headless or widget-test environments.
+    }
   }
 
   void _startCloudListenerIfPossible() {
@@ -312,11 +396,17 @@ class SyncEngine {
         .snapshots()
         .listen(
       (snapshot) async {
+        final bgRunning = await isServiceRunning();
         for (final change in snapshot.docChanges) {
           if (change.type == DocumentChangeType.added) {
             final data = change.doc.data();
             if (data != null) {
-              await handleIncomingDocument(change.doc.id, data);
+              // Avoid double-popups when the background isolate is already posting popups.
+              await handleIncomingDocument(
+                change.doc.id,
+                data,
+                showPopup: !bgRunning,
+              );
             }
           }
         }
@@ -391,6 +481,7 @@ class SyncEngine {
     if (!running) {
       await service.startService();
     }
+    _startBackgroundBridgeListener();
     _startCloudListenerIfPossible();
   }
 
@@ -411,6 +502,7 @@ class SyncEngine {
 
   void dispose() {
     _cloudSub?.cancel();
+    _bgNotifSub?.cancel();
     _feedController.close();
   }
 }

@@ -65,3 +65,43 @@ extension RetentionPolicyX on RetentionPolicy {
     }
   }
 }
+
+enum AppLockTimeout {
+  immediately,
+  seconds30,
+  minutes1,
+  minutes5,
+  minutes15,
+}
+
+extension AppLockTimeoutX on AppLockTimeout {
+  Duration get duration {
+    switch (this) {
+      case AppLockTimeout.immediately:
+        return Duration.zero;
+      case AppLockTimeout.seconds30:
+        return const Duration(seconds: 30);
+      case AppLockTimeout.minutes1:
+        return const Duration(minutes: 1);
+      case AppLockTimeout.minutes5:
+        return const Duration(minutes: 5);
+      case AppLockTimeout.minutes15:
+        return const Duration(minutes: 15);
+    }
+  }
+
+  String get label {
+    switch (this) {
+      case AppLockTimeout.immediately:
+        return 'Immediately';
+      case AppLockTimeout.seconds30:
+        return 'After 30 seconds';
+      case AppLockTimeout.minutes1:
+        return 'After 1 minute';
+      case AppLockTimeout.minutes5:
+        return 'After 5 minutes';
+      case AppLockTimeout.minutes15:
+        return 'After 15 minutes';
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:notify_sync/models/device_role_mode.dart';
@@ -9,12 +10,14 @@ class AppSettingsState {
     required this.allowedPackages,
     required this.allowAllApps,
     required this.retentionPolicy,
+    this.showSystemPopups = true,
     required this.popupSoundEnabled,
     required this.hideContentOnLockscreen,
     required this.lowBatteryAlert,
     required this.fullChargeAlert,
     required this.offlineAlert,
     required this.appLockEnabled,
+    this.appLockTimeout = AppLockTimeout.immediately,
     required this.remotePeerMuted,
   });
 
@@ -23,12 +26,14 @@ class AppSettingsState {
   final List<String> allowedPackages;
   final bool allowAllApps;
   final RetentionPolicy retentionPolicy;
+  final bool showSystemPopups;
   final bool popupSoundEnabled;
   final bool hideContentOnLockscreen;
   final bool lowBatteryAlert;
   final bool fullChargeAlert;
   final bool offlineAlert;
   final bool appLockEnabled;
+  final AppLockTimeout appLockTimeout;
   final bool remotePeerMuted;
 
   factory AppSettingsState.defaults() {
@@ -38,13 +43,82 @@ class AppSettingsState {
       allowedPackages: <String>[],
       allowAllApps: true,
       retentionPolicy: RetentionPolicy.days7,
+      showSystemPopups: true,
       popupSoundEnabled: true,
       hideContentOnLockscreen: false,
       lowBatteryAlert: true,
       fullChargeAlert: true,
       offlineAlert: true,
       appLockEnabled: false,
+      appLockTimeout: AppLockTimeout.immediately,
       remotePeerMuted: false,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'deviceName': deviceName,
+      'syncDirection': syncDirection.name,
+      'allowedPackages': allowedPackages,
+      'allowAllApps': allowAllApps,
+      'retentionPolicy': retentionPolicy.name,
+      'showSystemPopups': showSystemPopups,
+      'popupSoundEnabled': popupSoundEnabled,
+      'hideContentOnLockscreen': hideContentOnLockscreen,
+      'lowBatteryAlert': lowBatteryAlert,
+      'fullChargeAlert': fullChargeAlert,
+      'offlineAlert': offlineAlert,
+      'appLockEnabled': appLockEnabled,
+      'appLockTimeout': appLockTimeout.name,
+      'remotePeerMuted': remotePeerMuted,
+    };
+  }
+
+  factory AppSettingsState.fromMap(Map<String, dynamic> map) {
+    final defaults = AppSettingsState.defaults();
+    final rawDirection = map['syncDirection'] as String?;
+    final direction = SyncDirection.values.firstWhere(
+      (d) => d.name == rawDirection,
+      orElse: () => defaults.syncDirection,
+    );
+    final rawRetention = map['retentionPolicy'] as String?;
+    final retention = RetentionPolicy.values.firstWhere(
+      (r) => r.name == rawRetention,
+      orElse: () => defaults.retentionPolicy,
+    );
+    final rawTimeout = map['appLockTimeout'] as String?;
+    final lockTimeout = AppLockTimeout.values.firstWhere(
+      (t) => t.name == rawTimeout,
+      orElse: () => defaults.appLockTimeout,
+    );
+    final rawAllowed = map['allowedPackages'];
+    final allowedPackages = rawAllowed is List
+        ? rawAllowed.map((e) => e.toString()).toList(growable: false)
+        : defaults.allowedPackages;
+    final rawName = (map['deviceName'] as String?)?.trim() ?? '';
+
+    return AppSettingsState(
+      deviceName: rawName.isNotEmpty ? rawName : defaults.deviceName,
+      syncDirection: direction,
+      allowedPackages: allowedPackages,
+      allowAllApps: map['allowAllApps'] as bool? ?? defaults.allowAllApps,
+      retentionPolicy: retention,
+      showSystemPopups:
+          map['showSystemPopups'] as bool? ?? defaults.showSystemPopups,
+      popupSoundEnabled:
+          map['popupSoundEnabled'] as bool? ?? defaults.popupSoundEnabled,
+      hideContentOnLockscreen: map['hideContentOnLockscreen'] as bool? ??
+          defaults.hideContentOnLockscreen,
+      lowBatteryAlert:
+          map['lowBatteryAlert'] as bool? ?? defaults.lowBatteryAlert,
+      fullChargeAlert:
+          map['fullChargeAlert'] as bool? ?? defaults.fullChargeAlert,
+      offlineAlert: map['offlineAlert'] as bool? ?? defaults.offlineAlert,
+      appLockEnabled:
+          map['appLockEnabled'] as bool? ?? defaults.appLockEnabled,
+      appLockTimeout: lockTimeout,
+      remotePeerMuted:
+          map['remotePeerMuted'] as bool? ?? defaults.remotePeerMuted,
     );
   }
 
@@ -54,12 +128,14 @@ class AppSettingsState {
     List<String>? allowedPackages,
     bool? allowAllApps,
     RetentionPolicy? retentionPolicy,
+    bool? showSystemPopups,
     bool? popupSoundEnabled,
     bool? hideContentOnLockscreen,
     bool? lowBatteryAlert,
     bool? fullChargeAlert,
     bool? offlineAlert,
     bool? appLockEnabled,
+    AppLockTimeout? appLockTimeout,
     bool? remotePeerMuted,
   }) {
     return AppSettingsState(
@@ -68,6 +144,7 @@ class AppSettingsState {
       allowedPackages: allowedPackages ?? this.allowedPackages,
       allowAllApps: allowAllApps ?? this.allowAllApps,
       retentionPolicy: retentionPolicy ?? this.retentionPolicy,
+      showSystemPopups: showSystemPopups ?? this.showSystemPopups,
       popupSoundEnabled: popupSoundEnabled ?? this.popupSoundEnabled,
       hideContentOnLockscreen:
           hideContentOnLockscreen ?? this.hideContentOnLockscreen,
@@ -75,6 +152,7 @@ class AppSettingsState {
       fullChargeAlert: fullChargeAlert ?? this.fullChargeAlert,
       offlineAlert: offlineAlert ?? this.offlineAlert,
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
+      appLockTimeout: appLockTimeout ?? this.appLockTimeout,
       remotePeerMuted: remotePeerMuted ?? this.remotePeerMuted,
     );
   }
@@ -88,12 +166,14 @@ class SettingsRepository {
   static const String _kAllowedPackages = 'allowed_packages';
   static const String _kAllowAllApps = 'allow_all_apps';
   static const String _kRetentionPolicy = 'retention_policy';
+  static const String _kShowSystemPopups = 'show_system_popups';
   static const String _kPopupSoundEnabled = 'popup_sound_enabled';
   static const String _kHideContentOnLockscreen = 'hide_content_on_lockscreen';
   static const String _kLowBatteryAlert = 'low_battery_alert';
   static const String _kFullChargeAlert = 'full_charge_alert';
   static const String _kOfflineAlert = 'offline_alert';
   static const String _kAppLockEnabled = 'app_lock_enabled';
+  static const String _kAppLockTimeout = 'app_lock_timeout';
   static const String _kRemotePeerMuted = 'remote_peer_muted';
 
   // Pairing metadata keys (shared between UI and background isolate)
@@ -136,6 +216,12 @@ class SettingsRepository {
       orElse: () => defaults.retentionPolicy,
     );
 
+    final rawTimeout = box.get(_kAppLockTimeout) as String?;
+    final lockTimeout = AppLockTimeout.values.firstWhere(
+      (t) => t.name == rawTimeout,
+      orElse: () => defaults.appLockTimeout,
+    );
+
     final rawAllowed = box.get(_kAllowedPackages);
     final allowedPackages = rawAllowed is List
         ? rawAllowed.map((e) => e.toString()).toList(growable: false)
@@ -149,6 +235,8 @@ class SettingsRepository {
       allowedPackages: allowedPackages,
       allowAllApps: box.get(_kAllowAllApps) as bool? ?? defaults.allowAllApps,
       retentionPolicy: retention,
+      showSystemPopups:
+          box.get(_kShowSystemPopups) as bool? ?? defaults.showSystemPopups,
       popupSoundEnabled:
           box.get(_kPopupSoundEnabled) as bool? ?? defaults.popupSoundEnabled,
       hideContentOnLockscreen: box.get(_kHideContentOnLockscreen) as bool? ??
@@ -160,6 +248,7 @@ class SettingsRepository {
       offlineAlert: box.get(_kOfflineAlert) as bool? ?? defaults.offlineAlert,
       appLockEnabled:
           box.get(_kAppLockEnabled) as bool? ?? defaults.appLockEnabled,
+      appLockTimeout: lockTimeout,
       remotePeerMuted:
           box.get(_kRemotePeerMuted) as bool? ?? defaults.remotePeerMuted,
     );
@@ -173,12 +262,14 @@ class SettingsRepository {
       _kAllowedPackages: state.allowedPackages,
       _kAllowAllApps: state.allowAllApps,
       _kRetentionPolicy: state.retentionPolicy.name,
+      _kShowSystemPopups: state.showSystemPopups,
       _kPopupSoundEnabled: state.popupSoundEnabled,
       _kHideContentOnLockscreen: state.hideContentOnLockscreen,
       _kLowBatteryAlert: state.lowBatteryAlert,
       _kFullChargeAlert: state.fullChargeAlert,
       _kOfflineAlert: state.offlineAlert,
       _kAppLockEnabled: state.appLockEnabled,
+      _kAppLockTimeout: state.appLockTimeout.name,
       _kRemotePeerMuted: state.remotePeerMuted,
     });
   }
@@ -271,6 +362,11 @@ class SettingsController extends StateNotifier<AppSettingsState> {
   Future<void> _update(AppSettingsState next) async {
     state = next;
     await _repository.save(next);
+    try {
+      FlutterBackgroundService().invoke('settingsUpdated', next.toMap());
+    } catch (_) {
+      // Safe fallback when background service is unavailable or in widget tests.
+    }
   }
 
   Future<void> setDeviceName(String value) async {
@@ -305,6 +401,10 @@ class SettingsController extends StateNotifier<AppSettingsState> {
     await _update(state.copyWith(retentionPolicy: policy));
   }
 
+  Future<void> setShowSystemPopups(bool enabled) async {
+    await _update(state.copyWith(showSystemPopups: enabled));
+  }
+
   Future<void> setPopupSound(bool enabled) async {
     await _update(state.copyWith(popupSoundEnabled: enabled));
   }
@@ -327,6 +427,10 @@ class SettingsController extends StateNotifier<AppSettingsState> {
 
   Future<void> setAppLockEnabled(bool enabled) async {
     await _update(state.copyWith(appLockEnabled: enabled));
+  }
+
+  Future<void> setAppLockTimeout(AppLockTimeout timeout) async {
+    await _update(state.copyWith(appLockTimeout: timeout));
   }
 
   Future<void> setRemotePeerMuted(bool muted) async {

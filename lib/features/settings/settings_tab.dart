@@ -70,12 +70,61 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   }
 
   Future<void> _editDeviceName(String currentName) async {
+    final messenger = ScaffoldMessenger.of(context);
     final result = await showDialog<String>(
       context: context,
       builder: (_) => _DeviceNameDialog(initialName: currentName),
     );
     if (result == null || result.isEmpty) return;
     await ref.read(appSettingsProvider.notifier).setDeviceName(result);
+    ref.read(telemetryServiceProvider).uploadMyTelemetry().catchError((_) {});
+    if (!mounted) return;
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Device name updated')),
+    );
+  }
+
+  Future<void> _pickAppLockTimeout(AppLockTimeout current) async {
+    final selected = await showModalBottomSheet<AppLockTimeout>(
+      context: context,
+      backgroundColor: AppTheme.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
+              child: Text(
+                'Lock After',
+                style: TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            for (final timeout in AppLockTimeout.values)
+              ListTile(
+                title: Text(timeout.label),
+                trailing: timeout == current
+                    ? const Icon(
+                        Icons.check_rounded,
+                        color: AppTheme.electricBlue,
+                      )
+                    : null,
+                onTap: () => Navigator.pop(ctx, timeout),
+              ),
+            const Gap(8),
+          ],
+        ),
+      ),
+    );
+    if (selected == null) return;
+    await ref.read(appSettingsProvider.notifier).setAppLockTimeout(selected);
   }
 
   Future<void> _pickRetentionPolicy(RetentionPolicy current) async {
@@ -360,11 +409,23 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
             child: Column(
               children: [
                 SwitchListTile(
+                  secondary: const Icon(Icons.notifications_active_outlined),
+                  title: const Text('Show Status Bar Popups'),
+                  subtitle: const Text(
+                    'Turn off to view synced notifications in the app Feed only',
+                  ),
+                  value: settings.showSystemPopups,
+                  onChanged: (v) => controller.setShowSystemPopups(v),
+                ),
+                const Divider(indent: 56),
+                SwitchListTile(
                   secondary: const Icon(Icons.volume_up_outlined),
                   title: const Text('Popup Sound'),
                   subtitle: const Text('Play a sound when synced alerts arrive'),
                   value: settings.popupSoundEnabled,
-                  onChanged: (v) => controller.setPopupSound(v),
+                  onChanged: settings.showSystemPopups
+                      ? (v) => controller.setPopupSound(v)
+                      : null,
                 ),
                 const Divider(indent: 56),
                 SwitchListTile(
@@ -374,7 +435,9 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                     'Only show app name until your phone is unlocked',
                   ),
                   value: settings.hideContentOnLockscreen,
-                  onChanged: (v) => controller.setHideContentOnLockscreen(v),
+                  onChanged: settings.showSystemPopups
+                      ? (v) => controller.setHideContentOnLockscreen(v)
+                      : null,
                 ),
               ],
             ),
@@ -503,6 +566,17 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                   ),
                   value: settings.appLockEnabled,
                   onChanged: _toggleAppLock,
+                ),
+                const Divider(indent: 56),
+                ListTile(
+                  enabled: settings.appLockEnabled,
+                  leading: const Icon(Icons.timer_outlined),
+                  title: const Text('Lock After'),
+                  subtitle: Text(settings.appLockTimeout.label),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: settings.appLockEnabled
+                      ? () => _pickAppLockTimeout(settings.appLockTimeout)
+                      : null,
                 ),
                 const Divider(indent: 56),
                 ListTile(

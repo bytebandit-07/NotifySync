@@ -5,6 +5,7 @@ import 'package:notify_sync/core/theme/app_theme.dart';
 import 'package:notify_sync/features/dashboard/dashboard_tab.dart';
 import 'package:notify_sync/features/notifications/notifications_tab.dart';
 import 'package:notify_sync/features/settings/settings_tab.dart';
+import 'package:notify_sync/models/device_role_mode.dart';
 import 'package:notify_sync/models/pair_models.dart';
 import 'package:notify_sync/services/app_providers.dart';
 
@@ -23,6 +24,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   bool _bioAvailable = false;
   bool _hasPin = false;
   String? _pinError;
+  DateTime? _pausedAt;
   final TextEditingController _pinController = TextEditingController();
 
   @override
@@ -42,14 +44,26 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final settings = ref.read(appSettingsProvider);
     if (state == AppLifecycleState.paused && !_isAuthenticating) {
-      final lockEnabled = ref.read(appSettingsProvider).appLockEnabled;
-      if (lockEnabled) {
-        _lockApp();
+      if (settings.appLockEnabled) {
+        _pausedAt = DateTime.now();
+        if (settings.appLockTimeout == AppLockTimeout.immediately) {
+          _lockApp(autoPrompt: false);
+        }
       }
     } else if (state == AppLifecycleState.resumed) {
       _syncTelemetry();
-      if (_isLocked && !_isAuthenticating) {
+      final pausedAt = _pausedAt;
+      _pausedAt = null;
+      if (settings.appLockEnabled &&
+          !_isLocked &&
+          !_isAuthenticating &&
+          pausedAt != null &&
+          DateTime.now().difference(pausedAt) >=
+              settings.appLockTimeout.duration) {
+        _lockApp(autoPrompt: true);
+      } else if (_isLocked && !_isAuthenticating) {
         _refreshAuthCapabilities(autoPrompt: false);
       }
     }
@@ -68,14 +82,14 @@ class _HomeShellState extends ConsumerState<HomeShell>
     await _refreshAuthCapabilities(autoPrompt: true);
   }
 
-  Future<void> _lockApp() async {
+  Future<void> _lockApp({bool autoPrompt = false}) async {
     if (!mounted) return;
     setState(() {
       _isLocked = true;
       _pinError = null;
       _pinController.clear();
     });
-    await _refreshAuthCapabilities(autoPrompt: false);
+    await _refreshAuthCapabilities(autoPrompt: autoPrompt);
   }
 
   Future<void> _refreshAuthCapabilities({required bool autoPrompt}) async {
