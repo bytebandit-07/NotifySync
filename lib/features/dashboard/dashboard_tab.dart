@@ -4,6 +4,9 @@ import 'package:gap/gap.dart';
 import 'package:intl/intl.dart';
 import 'package:notify_sync/core/app_icon_widget.dart';
 import 'package:notify_sync/core/theme/app_theme.dart';
+import 'package:notify_sync/core/widgets/animated_battery_meter.dart';
+import 'package:notify_sync/core/widgets/bento_card.dart';
+import 'package:notify_sync/core/widgets/notify_sync_logo.dart';
 import 'package:notify_sync/models/device_role_mode.dart';
 import 'package:notify_sync/models/pair_models.dart';
 import 'package:notify_sync/models/synced_notification.dart';
@@ -60,6 +63,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
   Future<void> _toggleForegroundSync(bool enable) async {
     if (_togglingService) return;
     setState(() => _togglingService = true);
+    final messenger = ScaffoldMessenger.of(context);
     try {
       final bridge = ref.read(nativeDeviceBridgeProvider);
       final engine = ref.read(syncEngineProvider);
@@ -68,7 +72,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
         if (!hasPermission) {
           if (mounted) {
             setState(() => _listenerEnabled = false);
-            ScaffoldMessenger.of(context).showSnackBar(
+            messenger.showSnackBar(
               const SnackBar(
                 content: Text(
                   'Enable Notification Access for NotifySync to start syncing.',
@@ -91,7 +95,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           SnackBar(content: Text('Could not update sync service: $e')),
         );
       }
@@ -105,19 +109,20 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
   Future<void> _refreshPeerStatus() async {
     if (_refreshingPeer) return;
     setState(() => _refreshingPeer = true);
+    final messenger = ScaffoldMessenger.of(context);
     try {
       await Future.wait([
         ref.read(telemetryServiceProvider).uploadMyTelemetry(),
         ref.read(pairingServiceProvider).requestPeerStatusRefresh(),
       ]);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           const SnackBar(content: Text('Requested live status update')),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           SnackBar(content: Text('Refresh failed: $e')),
         );
       }
@@ -172,149 +177,208 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     final peer = peerAsync.valueOrNull;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Row(
+      backgroundColor: AppTheme.bg,
+      body: SafeArea(
+        bottom: false,
+        child: Stack(
           children: [
-            Icon(Icons.sync_rounded, color: AppTheme.electricBlue, size: 24),
-            Gap(10),
-            Text('NotifySync'),
-          ],
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: _StatusPill(
-              label: serviceRunning ? 'Active' : 'Stopped',
-              color: serviceRunning
-                  ? AppTheme.onlineGreen
-                  : AppTheme.textSecondary,
-            ),
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          await _checkSystemState();
-          await _refreshPeerStatus();
-        },
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          children: [
-            if (!_listenerEnabled) ...[
-              _PermissionBanner(
-                onGrant: () async {
-                  await ref
-                      .read(nativeDeviceBridgeProvider)
-                      .openNotificationListenerSettings();
-                },
-              ),
-              const Gap(14),
-            ],
-
-            // This Phone Card
-            _ThisPhoneCard(
-              deviceName: settings.deviceName,
-              serviceRunning: serviceRunning,
-              togglingService: _togglingService,
-              syncDirection: settings.syncDirection,
-              onToggleService: _toggleForegroundSync,
-              onDirectionChanged: (dir) {
-                ref.read(appSettingsProvider.notifier).setSyncDirection(dir);
-              },
-            ),
-            const Gap(16),
-
-            // Paired Phone Live Status Card
-            _PeerStatusCard(
-              peer: peer,
-              remoteMuted: settings.remotePeerMuted,
-              refreshing: _refreshingPeer,
-              onRefresh: _refreshPeerStatus,
-              onToggleMute: _togglePeerMuted,
-              onRepair: _repairOrShowCode,
-            ),
-            const Gap(16),
-
-            // Recent Notifications Preview
-            Row(
-              children: [
-                const Text(
-                  'Recent Notifications',
-                  style: TextStyle(
-                    color: AppTheme.textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+            // Subtle top ambient obsidian sheen
+            Positioned(
+              top: -90,
+              left: 40,
+              right: 40,
+              height: 200,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      colors: [
+                        const Color(0xFF2A334A).withValues(alpha: 0.28),
+                        AppTheme.bg.withValues(alpha: 0),
+                      ],
+                    ),
                   ),
                 ),
-                const Spacer(),
-                TextButton(
-                  onPressed: widget.onOpenFeed,
-                  child: const Text('See All'),
-                ),
-              ],
+              ),
             ),
-            const Gap(6),
-            feedAsync.when(
-              data: (items) {
-                if (items.isEmpty) {
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.inbox_outlined,
-                            color: AppTheme.textSecondary.withValues(alpha: 0.7),
+            RefreshIndicator(
+              color: AppTheme.blueBright,
+              backgroundColor: AppTheme.cardAlt,
+              onRefresh: () async {
+                await _checkSystemState();
+                await _refreshPeerStatus();
+              },
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
+                children: [
+                  // Obsidian Header
+                  _DashboardHeader(
+                    serviceRunning: serviceRunning,
+                    onOpenFeed: widget.onOpenFeed,
+                  ),
+                  const Gap(16),
+
+                  if (!_listenerEnabled) ...[
+                    _PermissionBanner(
+                      onGrant: () async {
+                        await ref
+                            .read(nativeDeviceBridgeProvider)
+                            .openNotificationListenerSettings();
+                      },
+                    ),
+                    const Gap(14),
+                  ],
+
+                  // Asymmetric 2-Column Hero Bento Row
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          flex: 6,
+                          child: _SyncEngineHeroCard(
+                            deviceName: settings.deviceName,
+                            serviceRunning: serviceRunning,
+                            togglingService: _togglingService,
+                            syncDirection: settings.syncDirection,
+                            onToggleService: _toggleForegroundSync,
+                            onDirectionChanged: (dir) {
+                              ref
+                                  .read(appSettingsProvider.notifier)
+                                  .setSyncDirection(dir);
+                            },
                           ),
-                          const Gap(12),
-                          const Expanded(
-                            child: Text(
-                              'No synced notifications yet. New notifications will appear here in real time.',
-                              style: TextStyle(
-                                color: AppTheme.textSecondary,
-                                fontSize: 13,
-                              ),
-                            ),
+                        ),
+                        const Gap(12),
+                        Expanded(
+                          flex: 4,
+                          child: _BatteryHeroCard(
+                            telemetry: peer?.telemetry,
+                            peerName: peer?.deviceName,
                           ),
-                        ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Gap(12),
+
+                  // Paired Phone Live Telemetry Bento Card
+                  _PeerStatusCard(
+                    peer: peer,
+                    remoteMuted: settings.remotePeerMuted,
+                    refreshing: _refreshingPeer,
+                    onRefresh: _refreshPeerStatus,
+                    onToggleMute: _togglePeerMuted,
+                    onRepair: _repairOrShowCode,
+                  ),
+                  const Gap(12),
+
+                  // Signature Icy-White Contrast Card — Recent Notifications
+                  feedAsync.when(
+                    data: (items) => _RecentNotificationsIceCard(
+                      items: items,
+                      onOpenFeed: widget.onOpenFeed,
+                    ),
+                    loading: () => const BentoCard(
+                      isIce: true,
+                      padding: EdgeInsets.all(24),
+                      child: Center(
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: AppTheme.blue,
+                          ),
+                        ),
                       ),
                     ),
-                  );
-                }
-                final recent = items.take(3).toList();
-                return Card(
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < recent.length; i++) ...[
-                        _RecentNotificationRow(
-                          notification: recent[i],
-                          onTap: widget.onOpenFeed,
+                    error: (_, _) => const BentoCard(
+                      isIce: true,
+                      padding: EdgeInsets.all(18),
+                      child: Text(
+                        'Unable to load recent notifications.',
+                        style: TextStyle(
+                          color: AppTheme.iceSub,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
                         ),
-                        if (i < recent.length - 1) const Divider(indent: 68),
-                      ],
-                    ],
+                      ),
+                    ),
                   ),
-                );
-              },
-              loading: () => const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              ),
-              error: (_, _) => const Card(
-                child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text(
-                    'Unable to load recent notifications.',
-                    style: TextStyle(color: AppTheme.textSecondary),
-                  ),
-                ),
+                ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _DashboardHeader extends StatelessWidget {
+  final bool serviceRunning;
+  final VoidCallback onOpenFeed;
+
+  const _DashboardHeader({
+    required this.serviceRunning,
+    required this.onOpenFeed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const NotifySyncLogo(size: 42, showBadge: true, badgeRadius: 14),
+        const Gap(12),
+        const Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'NotifySync',
+                style: TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                ),
+              ),
+              Gap(1),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      'E2E ENCRYPTED',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Gap(5),
+                  Text(
+                    '• LIVE',
+                    style: TextStyle(
+                      color: AppTheme.amber,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.7,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        _GlowingStatusPill(
+          label: serviceRunning ? 'Active' : 'Stopped',
+          color: serviceRunning ? AppTheme.green : AppTheme.textSecondary,
+        ),
+      ],
     );
   }
 }
@@ -326,21 +390,25 @@ class _PermissionBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppTheme.neonYellow.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: AppTheme.neonYellow.withValues(alpha: 0.4),
-        ),
-      ),
+    return BentoCard(
+      color: const Color(0xFF211A0E),
+      borderColor: AppTheme.amber.withValues(alpha: 0.45),
+      borderRadius: 18,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
         children: [
-          const Icon(
-            Icons.warning_amber_rounded,
-            color: AppTheme.neonYellow,
-            size: 24,
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: AppTheme.amber.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: const Icon(
+              Icons.warning_amber_rounded,
+              color: AppTheme.amber,
+              size: 20,
+            ),
           ),
           const Gap(12),
           const Expanded(
@@ -348,7 +416,7 @@ class _PermissionBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Notification Access Required',
+                  'Notification Access Needed',
                   style: TextStyle(
                     color: AppTheme.textPrimary,
                     fontSize: 13,
@@ -357,10 +425,10 @@ class _PermissionBanner extends StatelessWidget {
                 ),
                 Gap(2),
                 Text(
-                  'Grant permission so this phone can share notifications.',
+                  'Grant access so this phone can sync alerts.',
                   style: TextStyle(
                     color: AppTheme.textSecondary,
-                    fontSize: 12,
+                    fontSize: 11.5,
                   ),
                 ),
               ],
@@ -370,7 +438,8 @@ class _PermissionBanner extends StatelessWidget {
           TextButton(
             onPressed: onGrant,
             style: TextButton.styleFrom(
-              foregroundColor: AppTheme.neonYellow,
+              foregroundColor: AppTheme.amber,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             ),
             child: const Text('Grant'),
           ),
@@ -380,7 +449,7 @@ class _PermissionBanner extends StatelessWidget {
   }
 }
 
-class _ThisPhoneCard extends StatelessWidget {
+class _SyncEngineHeroCard extends StatelessWidget {
   final String deviceName;
   final bool serviceRunning;
   final bool togglingService;
@@ -388,7 +457,7 @@ class _ThisPhoneCard extends StatelessWidget {
   final ValueChanged<bool> onToggleService;
   final ValueChanged<SyncDirection> onDirectionChanged;
 
-  const _ThisPhoneCard({
+  const _SyncEngineHeroCard({
     required this.deviceName,
     required this.serviceRunning,
     required this.togglingService,
@@ -399,124 +468,317 @@ class _ThisPhoneCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: AppTheme.electricBlue.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.smartphone_rounded,
-                    color: AppTheme.electricBlue,
-                    size: 22,
-                  ),
-                ),
-                const Gap(12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'This Phone',
-                        style: TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
+    final accent = serviceRunning ? AppTheme.pink : AppTheme.blue;
+    return BentoCard(
+      color: const Color(0xFF12141B),
+      borderColor: serviceRunning
+          ? const Color(0xFF332333)
+          : AppTheme.border,
+      glowColor: accent,
+      glowAlignment: const Alignment(0.85, -0.9),
+      glowOpacity: serviceRunning ? 0.38 : 0.2,
+      secondaryGlowColor: const Color(0xFF3B5BDB),
+      secondaryGlowAlignment: const Alignment(-0.9, 0.9),
+      secondaryGlowOpacity: 0.2,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'SYNC\nENGINE',
+                      style: TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 15,
+                        height: 1.15,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
                       ),
-                      Text(
-                        deviceName.isEmpty ? 'My Phone' : deviceName,
-                        style: const TextStyle(
-                          color: AppTheme.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                if (togglingService)
-                  const SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                else
-                  Switch(
-                    value: serviceRunning,
-                    onChanged: onToggleService,
-                  ),
-              ],
-            ),
-            const Gap(14),
-            const Text(
-              'Sync Mode',
-              style: TextStyle(
-                color: AppTheme.textSecondary,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
               ),
-            ),
-            const Gap(8),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<SyncDirection>(
-                showSelectedIcon: false,
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  padding: WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+              GestureDetector(
+                onTap: togglingService
+                    ? null
+                    : () => onToggleService(!serviceRunning),
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: serviceRunning
+                          ? const [Color(0xFFFF7597), Color(0xFFE11D62)]
+                          : const [Color(0xFF283042), Color(0xFF1B202C)],
+                    ),
+                    border: serviceRunning
+                        ? null
+                        : Border.all(color: AppTheme.border, width: 1.2),
+                    boxShadow: serviceRunning
+                        ? [
+                            BoxShadow(
+                              color: AppTheme.pink.withValues(alpha: 0.55),
+                              blurRadius: 16,
+                              spreadRadius: 0,
+                            ),
+                          ]
+                        : null,
                   ),
+                  child: togglingService
+                      ? const Padding(
+                          padding: EdgeInsets.all(11),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Icon(
+                          serviceRunning
+                              ? Icons.stop_rounded
+                              : Icons.play_arrow_rounded,
+                          color: Colors.white,
+                          size: 24,
+                        ),
                 ),
-                segments: const [
-                  ButtonSegment(
-                    value: SyncDirection.bothWays,
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('Both Ways'),
+              ),
+            ],
+          ),
+          const Gap(12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                deviceName.isEmpty ? 'My Phone' : deviceName,
+                style: const TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const Gap(2),
+              Text(
+                serviceRunning
+                    ? 'Tap button to stop sync'
+                    : 'Tap button to start sync',
+                style: const TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 10.5,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+          const Gap(12),
+          // Compact 2x2 SyncDirection pills so labels never overflow on 360px
+          Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _DirectionPill(
+                      label: 'Both Ways',
+                      selected: syncDirection == SyncDirection.bothWays,
+                      onTap: () => onDirectionChanged(SyncDirection.bothWays),
                     ),
                   ),
-                  ButtonSegment(
-                    value: SyncDirection.sendOnly,
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('Send Only'),
-                    ),
-                  ),
-                  ButtonSegment(
-                    value: SyncDirection.receiveOnly,
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('Receive Only'),
-                    ),
-                  ),
-                  ButtonSegment(
-                    value: SyncDirection.paused,
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('Paused'),
+                  const Gap(6),
+                  Expanded(
+                    child: _DirectionPill(
+                      label: 'Send Only',
+                      selected: syncDirection == SyncDirection.sendOnly,
+                      onTap: () => onDirectionChanged(SyncDirection.sendOnly),
                     ),
                   ),
                 ],
-                selected: {syncDirection},
-                onSelectionChanged: (selection) {
-                  onDirectionChanged(selection.first);
-                },
+              ),
+              const Gap(6),
+              Row(
+                children: [
+                  Expanded(
+                    child: _DirectionPill(
+                      label: 'Receive Only',
+                      selected: syncDirection == SyncDirection.receiveOnly,
+                      onTap: () =>
+                          onDirectionChanged(SyncDirection.receiveOnly),
+                    ),
+                  ),
+                  const Gap(6),
+                  Expanded(
+                    child: _DirectionPill(
+                      label: 'Paused',
+                      selected: syncDirection == SyncDirection.paused,
+                      accentColor: AppTheme.amber,
+                      onTap: () => onDirectionChanged(SyncDirection.paused),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DirectionPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  const _DirectionPill({
+    required this.label,
+    required this.selected,
+    this.accentColor = AppTheme.blue,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? accentColor.withValues(alpha: 0.2)
+                : AppTheme.cardAlt,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected
+                  ? accentColor.withValues(alpha: 0.75)
+                  : AppTheme.border,
+              width: 1,
+            ),
+          ),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: selected ? AppTheme.textPrimary : AppTheme.textSecondary,
+                  fontSize: 10.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
               ),
             ),
-          ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _BatteryHeroCard extends StatelessWidget {
+  final DeviceTelemetry? telemetry;
+  final String? peerName;
+
+  const _BatteryHeroCard({
+    required this.telemetry,
+    required this.peerName,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final level = telemetry?.batteryLevel ?? -1;
+    final charging = telemetry?.isCharging ?? false;
+    final chargingType = (telemetry?.chargingType ?? 'none').toLowerCase();
+    final levelColor = AnimatedBatteryMeter.colorForLevel(level);
+
+    final String chargeBadge;
+    if (!charging) {
+      chargeBadge = level < 0 ? 'Unknown' : 'Discharging';
+    } else if (chargingType == 'ac') {
+      chargeBadge = 'AC Charge';
+    } else if (chargingType == 'usb') {
+      chargeBadge = 'USB Charge';
+    } else if (chargingType == 'wireless') {
+      chargeBadge = 'Wireless';
+    } else {
+      chargeBadge = 'Charging';
+    }
+
+    return BentoCard(
+      glowColor: level >= 0 ? levelColor : null,
+      glowAlignment: Alignment.bottomCenter,
+      glowOpacity: 0.18,
+      glowRadius: 1.0,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          const Text(
+            'BATTERY',
+            style: TextStyle(
+              color: AppTheme.textSecondary,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const Gap(8),
+          AnimatedBatteryMeter(
+            batteryLevel: level,
+            isCharging: charging,
+            segments: 8,
+            width: 54,
+            height: 104,
+          ),
+          const Gap(8),
+          Text(
+            level >= 0 ? '$level%' : '--',
+            style: TextStyle(
+              color: level >= 0 ? AppTheme.textPrimary : AppTheme.textSecondary,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              height: 1.0,
+            ),
+          ),
+          const Gap(4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: (charging ? AppTheme.green : AppTheme.cardAlt)
+                  .withValues(alpha: charging ? 0.16 : 1),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: charging
+                    ? AppTheme.green.withValues(alpha: 0.4)
+                    : AppTheme.border,
+              ),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                chargeBadge,
+                style: TextStyle(
+                  color: charging ? AppTheme.green : AppTheme.textSecondary,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -553,196 +815,163 @@ class _PeerStatusCard extends StatelessWidget {
     final telemetry = peer?.telemetry;
     final isOnline = peer?.isOnline ?? false;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: (isOnline
-                            ? AppTheme.onlineGreen
-                            : AppTheme.textSecondary)
-                        .withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.devices_rounded,
+    return BentoCard(
+      glowColor: isOnline ? AppTheme.green : null,
+      glowAlignment: Alignment.topLeft,
+      glowOpacity: 0.12,
+      glowRadius: 0.9,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: (isOnline ? AppTheme.green : AppTheme.cardAlt)
+                      .withValues(alpha: isOnline ? 0.15 : 1),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
                     color: isOnline
-                        ? AppTheme.onlineGreen
-                        : AppTheme.textSecondary,
-                    size: 22,
+                        ? AppTheme.green.withValues(alpha: 0.4)
+                        : AppTheme.border,
                   ),
                 ),
-                const Gap(12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Paired Phone',
-                        style: TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        peer?.deviceName ?? 'Waiting for peer...',
-                        style: const TextStyle(
-                          color: AppTheme.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        'Last seen: ${_formatLastSeen(peer?.lastSeen ?? telemetry?.updatedAt)}',
-                        style: const TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
+                child: Icon(
+                  Icons.devices_rounded,
+                  color: isOnline ? AppTheme.green : AppTheme.textSecondary,
+                  size: 20,
                 ),
-                _StatusPill(
-                  label: isOnline ? 'Online' : 'Offline',
-                  color: isOnline
-                      ? AppTheme.onlineGreen
-                      : AppTheme.textSecondary,
-                ),
-              ],
-            ),
-            const Gap(14),
-
-            // 2x2 Telemetry Grid
-            Row(
-              children: [
-                Expanded(child: _BatteryTile(telemetry: telemetry)),
-                const Gap(10),
-                Expanded(child: _SignalTile(telemetry: telemetry)),
-              ],
-            ),
-            const Gap(10),
-            Row(
-              children: [
-                Expanded(child: _NetworkTile(telemetry: telemetry)),
-                const Gap(10),
-                Expanded(child: _RingerTile(telemetry: telemetry)),
-              ],
-            ),
-            const Gap(14),
-            const Divider(),
-            const Gap(10),
-
-            // Actions row
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: refreshing ? null : onRefresh,
-                    icon: refreshing
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.refresh_rounded, size: 18),
-                    label: const Text('Refresh Now'),
-                  ),
-                ),
-                const Gap(10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => onToggleMute(!remoteMuted),
-                    style: remoteMuted
-                        ? OutlinedButton.styleFrom(
-                            foregroundColor: AppTheme.neonYellow,
-                            side: BorderSide(
-                              color: AppTheme.neonYellow.withValues(alpha: 0.6),
-                            ),
-                          )
-                        : null,
-                    icon: Icon(
-                      remoteMuted
-                          ? Icons.notifications_off_rounded
-                          : Icons.notifications_active_outlined,
-                      size: 18,
+              ),
+              const Gap(12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'PAIRED PHONE',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                      ),
                     ),
-                    label: Text(remoteMuted ? 'Remote Muted' : 'Mute Remote'),
+                    Text(
+                      peer?.deviceName ?? 'Waiting for peer...',
+                      style: const TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      'Last seen: ${_formatLastSeen(peer?.lastSeen ?? telemetry?.updatedAt)}',
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _GlowingStatusPill(
+                label: isOnline ? 'Online' : 'Offline',
+                color: isOnline ? AppTheme.green : AppTheme.textSecondary,
+              ),
+            ],
+          ),
+          const Gap(14),
+
+          // 3-Tile Bento Telemetry Row (Cellular, Network, Ringer)
+          Row(
+            children: [
+              Expanded(child: _SignalTile(telemetry: telemetry)),
+              const Gap(8),
+              Expanded(child: _NetworkTile(telemetry: telemetry)),
+              const Gap(8),
+              Expanded(child: _RingerTile(telemetry: telemetry)),
+            ],
+          ),
+          const Gap(12),
+
+          // Action Row: Refresh Now + Mute Remote
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: refreshing ? null : onRefresh,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: AppTheme.cardAlt,
+                    side: const BorderSide(color: AppTheme.border),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 11,
+                    ),
+                  ),
+                  icon: refreshing
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 17),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Refresh Now'),
                   ),
                 ),
-              ],
-            ),
-            if (peer == null) ...[
-              const Gap(10),
-              SizedBox(
-                width: double.infinity,
+              ),
+              const Gap(8),
+              Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: onRepair,
-                  icon: const Icon(Icons.qr_code_rounded, size: 18),
-                  label: const Text('Re-pair / Show Pairing Code'),
+                  onPressed: () => onToggleMute(!remoteMuted),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: remoteMuted
+                        ? AppTheme.blue.withValues(alpha: 0.18)
+                        : AppTheme.cardAlt,
+                    foregroundColor:
+                        remoteMuted ? AppTheme.blueBright : AppTheme.textPrimary,
+                    side: BorderSide(
+                      color: remoteMuted
+                          ? AppTheme.blue.withValues(alpha: 0.7)
+                          : AppTheme.border,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 11,
+                    ),
+                  ),
+                  icon: Icon(
+                    remoteMuted
+                        ? Icons.notifications_off_rounded
+                        : Icons.notifications_active_outlined,
+                    size: 17,
+                  ),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(remoteMuted ? 'Remote Muted' : 'Mute Remote'),
+                  ),
                 ),
               ),
             ],
+          ),
+
+          if (peer == null) ...[
+            const Gap(8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: onRepair,
+                icon: const Icon(Icons.qr_code_rounded, size: 17),
+                label: const Text('Re-pair / Show Pairing Code'),
+              ),
+            ),
           ],
-        ),
+        ],
       ),
-    );
-  }
-}
-
-class _BatteryTile extends StatelessWidget {
-  final DeviceTelemetry? telemetry;
-
-  const _BatteryTile({required this.telemetry});
-
-  @override
-  Widget build(BuildContext context) {
-    final level = telemetry?.batteryLevel ?? -1;
-    final charging = telemetry?.isCharging ?? false;
-    final chargingType = (telemetry?.chargingType ?? 'none').toLowerCase();
-
-    final String chargeBadge;
-    if (!charging) {
-      chargeBadge = level < 0 ? 'Unknown' : 'Discharging';
-    } else if (chargingType == 'ac') {
-      chargeBadge = 'AC Charging';
-    } else if (chargingType == 'usb') {
-      chargeBadge = 'USB Charging';
-    } else if (chargingType == 'wireless') {
-      chargeBadge = 'Wireless';
-    } else {
-      chargeBadge = 'Charging';
-    }
-
-    Color color = AppTheme.textSecondary;
-    if (level >= 0) {
-      if (charging) {
-        color = AppTheme.onlineGreen;
-      } else if (level < 20) {
-        color = AppTheme.errorRed;
-      } else if (level < 50) {
-        color = AppTheme.neonYellow;
-      } else {
-        color = AppTheme.onlineGreen;
-      }
-    }
-
-    return _TelemetryBox(
-      icon: charging
-          ? Icons.battery_charging_full_rounded
-          : Icons.battery_std_rounded,
-      iconColor: color,
-      label: 'Battery',
-      value: level >= 0 ? '$level%' : '--',
-      subtitle: chargeBadge,
     );
   }
 }
@@ -759,6 +988,14 @@ class _SignalTile extends StatelessWidget {
     final carrier = telemetry?.carrierName.trim() ?? '';
     final noService = simState == 'no_service' || simState == 'absent';
 
+    final color = noService
+        ? AppTheme.red
+        : level >= 2
+            ? AppTheme.green
+            : level >= 1
+                ? AppTheme.amber
+                : AppTheme.textSecondary;
+
     final String subtitle;
     if (noService) {
       subtitle = simState == 'absent' ? 'No SIM' : 'No Service';
@@ -769,58 +1006,40 @@ class _SignalTile extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppTheme.cardElevated,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+        color: AppTheme.cardAlt,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              _SignalBars(
-                level: noService ? 0 : level,
-                color: noService
-                    ? AppTheme.errorRed
-                    : level >= 2
-                        ? AppTheme.onlineGreen
-                        : level >= 1
-                            ? AppTheme.neonYellow
-                            : AppTheme.textSecondary,
-              ),
-              const Gap(6),
-              const Text(
-                'Cellular',
-                style: TextStyle(
-                  color: AppTheme.textSecondary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
+          _SignalBars(level: noService ? 0 : level, color: color),
           const Gap(8),
           Text(
             noService
-                ? 'No Service'
+                ? 'None'
                 : level >= 0
                     ? '$level / 4'
                     : '--',
             style: TextStyle(
-              color: noService ? AppTheme.errorRed : AppTheme.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
+              color: noService ? AppTheme.red : AppTheme.textPrimary,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
             ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
           const Gap(2),
           Text(
             subtitle,
             style: const TextStyle(
               color: AppTheme.textSecondary,
-              fontSize: 11,
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
             ),
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
         ],
@@ -837,20 +1056,23 @@ class _SignalBars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: List.generate(4, (index) {
-        final active = level > index;
-        return Container(
-          width: 3,
-          height: 5.0 + (index * 3.0),
-          margin: const EdgeInsets.only(right: 2),
-          decoration: BoxDecoration(
-            color: active ? color : Colors.white.withValues(alpha: 0.16),
-            borderRadius: BorderRadius.circular(1.5),
-          ),
-        );
-      }),
+    return SizedBox(
+      height: 16,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: List.generate(4, (index) {
+          final active = level > index;
+          return Container(
+            width: 3.5,
+            height: 5.0 + (index * 3.2),
+            margin: const EdgeInsets.only(right: 2.5),
+            decoration: BoxDecoration(
+              color: active ? color : AppTheme.border,
+              borderRadius: BorderRadius.circular(1.5),
+            ),
+          );
+        }),
+      ),
     );
   }
 }
@@ -870,26 +1092,62 @@ class _NetworkTile extends StatelessWidget {
     final String subtitle;
     if (wifi) {
       value = 'Wi-Fi';
-      final wifiLabel = (ssid != null && ssid.isNotEmpty) ? ssid : 'Connected';
-      subtitle = mobile ? '$wifiLabel • Data On' : wifiLabel;
+      subtitle = (ssid != null && ssid.isNotEmpty)
+          ? ssid
+          : (mobile ? 'Connected+' : 'Connected');
     } else if (mobile) {
-      value = 'Mobile Data';
-      subtitle = 'Wi-Fi Off';
+      value = 'Mobile';
+      subtitle = 'Data On';
     } else {
       value = 'Off';
-      subtitle = 'No active network';
+      subtitle = 'No net';
     }
 
-    return _TelemetryBox(
-      icon: wifi
-          ? Icons.wifi_rounded
-          : mobile
-              ? Icons.signal_cellular_alt_rounded
-              : Icons.wifi_off_rounded,
-      iconColor: (wifi || mobile) ? AppTheme.electricBlue : AppTheme.textSecondary,
-      label: 'Network',
-      value: value,
-      subtitle: subtitle,
+    final active = wifi || mobile;
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppTheme.cardAlt,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            wifi
+                ? Icons.wifi_rounded
+                : mobile
+                    ? Icons.signal_cellular_alt_rounded
+                    : Icons.wifi_off_rounded,
+            color: active ? AppTheme.cyan : AppTheme.textSecondary,
+            size: 16,
+          ),
+          const Gap(8),
+          Text(
+            value,
+            style: const TextStyle(
+              color: AppTheme.textPrimary,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const Gap(2),
+          Text(
+            subtitle,
+            style: const TextStyle(
+              color: AppTheme.textSecondary,
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -910,21 +1168,21 @@ class _RingerTile extends StatelessWidget {
     switch (mode) {
       case 'normal':
         icon = Icons.volume_up_rounded;
-        color = AppTheme.onlineGreen;
+        color = AppTheme.green;
         value = 'Normal';
         subtitle = 'Sound on';
         break;
       case 'vibrate':
         icon = Icons.vibration_rounded;
-        color = AppTheme.neonYellow;
+        color = AppTheme.amber;
         value = 'Vibrate';
-        subtitle = 'Ringer muted';
+        subtitle = 'Muted';
         break;
       case 'silent':
         icon = Icons.volume_off_rounded;
-        color = AppTheme.errorRed;
+        color = AppTheme.red;
         value = 'Silent';
-        subtitle = 'All sound muted';
+        subtitle = 'DND/Silent';
         break;
       default:
         icon = Icons.volume_mute_rounded;
@@ -934,65 +1192,30 @@ class _RingerTile extends StatelessWidget {
         break;
     }
 
-    return _TelemetryBox(
-      icon: icon,
-      iconColor: color,
-      label: 'Ringer Mode',
-      value: value,
-      subtitle: subtitle,
-    );
-  }
-}
-
-class _TelemetryBox extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String label;
-  final String value;
-  final String subtitle;
-
-  const _TelemetryBox({
-    required this.icon,
-    required this.iconColor,
-    required this.label,
-    required this.value,
-    required this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppTheme.cardElevated,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+        color: AppTheme.cardAlt,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: mode == 'silent'
+              ? AppTheme.red.withValues(alpha: 0.4)
+              : AppTheme.border,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(icon, color: iconColor, size: 17),
-              const Gap(6),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: AppTheme.textSecondary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
+          Icon(icon, color: color, size: 16),
           const Gap(8),
           Text(
             value,
             style: const TextStyle(
               color: AppTheme.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
             ),
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
           const Gap(2),
@@ -1000,8 +1223,10 @@ class _TelemetryBox extends StatelessWidget {
             subtitle,
             style: const TextStyle(
               color: AppTheme.textSecondary,
-              fontSize: 11,
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
             ),
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
         ],
@@ -1010,49 +1235,128 @@ class _TelemetryBox extends StatelessWidget {
   }
 }
 
-class _StatusPill extends StatelessWidget {
-  final String label;
-  final Color color;
+class _RecentNotificationsIceCard extends StatelessWidget {
+  final List<SyncedNotification> items;
+  final VoidCallback onOpenFeed;
 
-  const _StatusPill({required this.label, required this.color});
+  const _RecentNotificationsIceCard({
+    required this.items,
+    required this.onOpenFeed,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+    final recent = items.take(3).toList();
+
+    return BentoCard(
+      isIce: true,
+      borderRadius: 24,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.8),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: const Icon(
+                  Icons.inbox_rounded,
+                  color: AppTheme.amber,
+                  size: 19,
+                ),
+              ),
+              const Gap(10),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Recent Notifications',
+                      style: TextStyle(
+                        color: AppTheme.iceText,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      'SYNCED FEED PREVIEW',
+                      style: TextStyle(
+                        color: AppTheme.iceSub,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: onOpenFeed,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTheme.blue,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                child: const Text('See All'),
+              ),
+            ],
           ),
-          const Gap(6),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+          const Gap(12),
+          if (recent.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.notifications_none_rounded,
+                    color: AppTheme.iceSub,
+                    size: 18,
+                  ),
+                  Gap(10),
+                  Expanded(
+                    child: Text(
+                      'No synced notifications yet. New alerts will appear here.',
+                      style: TextStyle(
+                        color: AppTheme.iceSub,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            for (var i = 0; i < recent.length; i++) ...[
+              _IceNotificationRow(
+                notification: recent[i],
+                onTap: onOpenFeed,
+              ),
+              if (i < recent.length - 1)
+                Divider(
+                  color: AppTheme.iceText.withValues(alpha: 0.08),
+                  height: 12,
+                ),
+            ],
         ],
       ),
     );
   }
 }
 
-class _RecentNotificationRow extends StatelessWidget {
+class _IceNotificationRow extends StatelessWidget {
   final SyncedNotification notification;
   final VoidCallback onTap;
 
-  const _RecentNotificationRow({
+  const _IceNotificationRow({
     required this.notification,
     required this.onTap,
   });
@@ -1063,13 +1367,13 @@ class _RecentNotificationRow extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: [
-            AppIconWidget(packageName: notification.packageName, size: 38),
-            const Gap(12),
+            AppIconWidget(packageName: notification.packageName, size: 36),
+            const Gap(10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1082,29 +1386,30 @@ class _RecentNotificationRow extends StatelessWidget {
                               ? notification.appName
                               : notification.title,
                           style: const TextStyle(
-                            color: AppTheme.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                            color: AppTheme.iceText,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const Gap(8),
+                      const Gap(6),
                       Text(
                         timeStr,
                         style: const TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontSize: 11,
+                          color: AppTheme.iceSub,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
                   ),
-                  const Gap(2),
+                  const Gap(1),
                   Text(
                     notification.content,
                     style: const TextStyle(
-                      color: AppTheme.textSecondary,
+                      color: AppTheme.iceSub,
                       fontSize: 12,
                     ),
                     maxLines: 1,
@@ -1115,6 +1420,54 @@ class _RecentNotificationRow extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _GlowingStatusPill extends StatelessWidget {
+  final String label;
+  final Color color;
+
+  const _GlowingStatusPill({required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.42)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: color.withValues(alpha: 0.7),
+                  blurRadius: 6,
+                ),
+              ],
+            ),
+          ),
+          const Gap(6),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ],
       ),
     );
   }

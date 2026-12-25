@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 import 'package:notify_sync/core/theme/app_theme.dart';
+import 'package:notify_sync/core/widgets/bento_card.dart';
 import 'package:notify_sync/features/settings/app_selection_screen.dart';
 import 'package:notify_sync/models/device_role_mode.dart';
 import 'package:notify_sync/services/app_providers.dart';
@@ -89,7 +90,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       context: context,
       backgroundColor: AppTheme.card,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (ctx) => SafeArea(
         child: Column(
@@ -103,7 +104,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                 style: TextStyle(
                   color: AppTheme.textPrimary,
                   fontSize: 18,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ),
@@ -113,7 +114,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                 trailing: timeout == current
                     ? const Icon(
                         Icons.check_rounded,
-                        color: AppTheme.electricBlue,
+                        color: AppTheme.blueBright,
                       )
                     : null,
                 onTap: () => Navigator.pop(ctx, timeout),
@@ -132,7 +133,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       context: context,
       backgroundColor: AppTheme.card,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (ctx) => SafeArea(
         child: Column(
@@ -146,7 +147,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                 style: TextStyle(
                   color: AppTheme.textPrimary,
                   fontSize: 18,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ),
@@ -156,7 +157,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                 trailing: policy == current
                     ? const Icon(
                         Icons.check_rounded,
-                        color: AppTheme.electricBlue,
+                        color: AppTheme.blueBright,
                       )
                     : null,
                 onTap: () => Navigator.pop(ctx, policy),
@@ -172,6 +173,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   }
 
   Future<void> _confirmClearHistory() async {
+    final messenger = ScaffoldMessenger.of(context);
     final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -190,8 +192,8 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.errorRed,
-              foregroundColor: Colors.black,
+              backgroundColor: AppTheme.red,
+              foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(ctx, 'cloud'),
             child: const Text('Local + Cloud'),
@@ -204,7 +206,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
         .read(syncEngineProvider)
         .clearHistory(clearCloud: choice == 'cloud');
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(
             choice == 'cloud'
@@ -248,6 +250,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   }
 
   Future<void> _confirmUnpair() async {
+    final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -262,8 +265,8 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.errorRed,
-              foregroundColor: Colors.black,
+              backgroundColor: AppTheme.red,
+              foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Unpair & Revoke'),
@@ -276,7 +279,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       await ref.read(pairingServiceProvider).unpairAndRevoke();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           SnackBar(content: Text('Failed to unpair: $e')),
         );
       }
@@ -335,155 +338,298 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
     final controller = ref.read(appSettingsProvider.notifier);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        children: [
-          // Device & Apps
-          const _SectionHeader('Device & Sync Filter'),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.smartphone_rounded),
-                  title: const Text('Device Name'),
-                  subtitle: Text(
-                    settings.deviceName.isEmpty
-                        ? 'My Phone'
-                        : settings.deviceName,
+      backgroundColor: AppTheme.bg,
+      body: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
+          children: [
+            // Obsidian Settings Header
+            const Padding(
+              padding: EdgeInsets.only(bottom: 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Settings',
+                    style: TextStyle(
+                      color: AppTheme.textPrimary,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                    ),
                   ),
-                  trailing: const Icon(Icons.edit_outlined, size: 20),
-                  onTap: () => _editDeviceName(settings.deviceName),
-                ),
-                const Divider(indent: 56),
-                ListTile(
-                  leading: const Icon(Icons.apps_rounded),
-                  title: const Text('Target App Selection'),
-                  subtitle: Text(
-                    settings.allowAllApps
-                        ? 'All Apps'
-                        : '${settings.allowedPackages.length} app${settings.allowedPackages.length == 1 ? '' : 's'} allowed',
+                  Gap(2),
+                  Text(
+                    'DEVICE & PRIVACY',
+                    style: TextStyle(
+                      color: AppTheme.cyan,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                    ),
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const AppSelectionScreen(),
+                ],
+              ),
+            ),
+
+            // Device & Apps
+            const _SectionHeader('Device & Sync Filter'),
+            BentoCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const _IconBadge(
+                      icon: Icons.smartphone_rounded,
+                      color: AppTheme.blueBright,
+                    ),
+                    title: const Text(
+                      'Device Name',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      settings.deviceName.isEmpty
+                          ? 'My Phone'
+                          : settings.deviceName,
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 12,
                       ),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-          const Gap(20),
-
-          // History & Auto-Cleanup
-          const _SectionHeader('History & Auto-Cleanup'),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.auto_delete_outlined),
-                  title: const Text('Keep History For'),
-                  subtitle: Text(settings.retentionPolicy.label),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => _pickRetentionPolicy(settings.retentionPolicy),
-                ),
-                const Divider(indent: 56),
-                ListTile(
-                  leading: const Icon(Icons.delete_outline_rounded),
-                  title: const Text('Clear Notification History'),
-                  subtitle: const Text('Remove local or cloud history'),
-                  onTap: _confirmClearHistory,
-                ),
-              ],
-            ),
-          ),
-          const Gap(20),
-
-          // Receiver Popups
-          const _SectionHeader('Receiver Popups'),
-          Card(
-            child: Column(
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.notifications_active_outlined),
-                  title: const Text('Show Status Bar Popups'),
-                  subtitle: const Text(
-                    'Turn off to view synced notifications in the app Feed only',
+                    ),
+                    trailing: const Icon(Icons.edit_outlined, size: 18),
+                    onTap: () => _editDeviceName(settings.deviceName),
                   ),
-                  value: settings.showSystemPopups,
-                  onChanged: (v) => controller.setShowSystemPopups(v),
-                ),
-                const Divider(indent: 56),
-                SwitchListTile(
-                  secondary: const Icon(Icons.volume_up_outlined),
-                  title: const Text('Popup Sound'),
-                  subtitle: const Text('Play a sound when synced alerts arrive'),
-                  value: settings.popupSoundEnabled,
-                  onChanged: settings.showSystemPopups
-                      ? (v) => controller.setPopupSound(v)
-                      : null,
-                ),
-                const Divider(indent: 56),
-                SwitchListTile(
-                  secondary: const Icon(Icons.visibility_off_outlined),
-                  title: const Text('Hide Content on Lockscreen'),
-                  subtitle: const Text(
-                    'Only show app name until your phone is unlocked',
+                  const Divider(indent: 62, endIndent: 14),
+                  ListTile(
+                    leading: const _IconBadge(
+                      icon: Icons.apps_rounded,
+                      color: AppTheme.green,
+                    ),
+                    title: const Text(
+                      'Target App Selection',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      settings.allowAllApps
+                          ? 'All Apps'
+                          : '${settings.allowedPackages.length} app${settings.allowedPackages.length == 1 ? '' : 's'} allowed',
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const AppSelectionScreen(),
+                        ),
+                      );
+                    },
                   ),
-                  value: settings.hideContentOnLockscreen,
-                  onChanged: settings.showSystemPopups
-                      ? (v) => controller.setHideContentOnLockscreen(v)
-                      : null,
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const Gap(20),
+            const Gap(20),
 
-          // Smart Alerts
-          const _SectionHeader('Smart Alerts'),
-          Card(
-            child: Column(
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.battery_alert_outlined),
-                  title: const Text('Low Battery Alert (<20%)'),
-                  subtitle: const Text('Notify when paired phone battery is low'),
-                  value: settings.lowBatteryAlert,
-                  onChanged: (v) => controller.setLowBatteryAlert(v),
-                ),
-                const Divider(indent: 56),
-                SwitchListTile(
-                  secondary: const Icon(Icons.battery_charging_full_rounded),
-                  title: const Text('Full Charge Alert (100%)'),
-                  subtitle: const Text('Notify when paired phone is fully charged'),
-                  value: settings.fullChargeAlert,
-                  onChanged: (v) => controller.setFullChargeAlert(v),
-                ),
-                const Divider(indent: 56),
-                SwitchListTile(
-                  secondary: const Icon(Icons.cloud_off_rounded),
-                  title: const Text('Device Offline Alert'),
-                  subtitle: const Text(
-                    'Notify if paired phone stops checking in',
+            // History & Auto-Cleanup
+            const _SectionHeader('History & Auto-Cleanup'),
+            BentoCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const _IconBadge(
+                      icon: Icons.auto_delete_outlined,
+                      color: AppTheme.purpleSoft,
+                    ),
+                    title: const Text(
+                      'Keep History For',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      settings.retentionPolicy.label,
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _pickRetentionPolicy(settings.retentionPolicy),
                   ),
-                  value: settings.offlineAlert,
-                  onChanged: (v) => controller.setOfflineAlert(v),
-                ),
-              ],
+                  const Divider(indent: 62, endIndent: 14),
+                  ListTile(
+                    leading: const _IconBadge(
+                      icon: Icons.delete_outline_rounded,
+                      color: AppTheme.redSoft,
+                    ),
+                    title: const Text(
+                      'Clear Notification History',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: const Text(
+                      'Remove local or cloud history',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    onTap: _confirmClearHistory,
+                  ),
+                ],
+              ),
             ),
-          ),
-          const Gap(20),
+            const Gap(20),
 
-          // OEM Battery & Permissions Wizard
-          const _SectionHeader('OEM Battery & Permissions Wizard'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
+            // Receiver Popups
+            const _SectionHeader('Receiver Popups'),
+            BentoCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    secondary: const _IconBadge(
+                      icon: Icons.notifications_active_outlined,
+                      color: AppTheme.blueBright,
+                    ),
+                    title: const Text(
+                      'Show Status Bar Popups',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: const Text(
+                      'Turn off to view synced notifications in the app Feed only',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    value: settings.showSystemPopups,
+                    onChanged: (v) => controller.setShowSystemPopups(v),
+                  ),
+                  const Divider(indent: 62, endIndent: 14),
+                  SwitchListTile(
+                    secondary: const _IconBadge(
+                      icon: Icons.volume_up_outlined,
+                      color: AppTheme.purple,
+                    ),
+                    title: const Text(
+                      'Popup Sound',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: const Text(
+                      'Play a sound when synced alerts arrive',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    value: settings.popupSoundEnabled,
+                    onChanged: settings.showSystemPopups
+                        ? (v) => controller.setPopupSound(v)
+                        : null,
+                  ),
+                  const Divider(indent: 62, endIndent: 14),
+                  SwitchListTile(
+                    secondary: const _IconBadge(
+                      icon: Icons.visibility_off_outlined,
+                      color: AppTheme.cyan,
+                    ),
+                    title: const Text(
+                      'Hide Content on Lockscreen',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: const Text(
+                      'Only show app name until your phone is unlocked',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    value: settings.hideContentOnLockscreen,
+                    onChanged: settings.showSystemPopups
+                        ? (v) => controller.setHideContentOnLockscreen(v)
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+            const Gap(20),
+
+            // Smart Alerts
+            const _SectionHeader('Smart Alerts'),
+            BentoCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    secondary: const _IconBadge(
+                      icon: Icons.battery_alert_outlined,
+                      color: AppTheme.amber,
+                    ),
+                    title: const Text(
+                      'Low Battery Alert (<20%)',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: const Text(
+                      'Notify when paired phone battery is low',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    value: settings.lowBatteryAlert,
+                    onChanged: (v) => controller.setLowBatteryAlert(v),
+                  ),
+                  const Divider(indent: 62, endIndent: 14),
+                  SwitchListTile(
+                    secondary: const _IconBadge(
+                      icon: Icons.battery_charging_full_rounded,
+                      color: AppTheme.green,
+                    ),
+                    title: const Text(
+                      'Full Charge Alert (100%)',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: const Text(
+                      'Notify when paired phone is fully charged',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    value: settings.fullChargeAlert,
+                    onChanged: (v) => controller.setFullChargeAlert(v),
+                  ),
+                  const Divider(indent: 62, endIndent: 14),
+                  SwitchListTile(
+                    secondary: const _IconBadge(
+                      icon: Icons.cloud_off_rounded,
+                      color: AppTheme.pink,
+                    ),
+                    title: const Text(
+                      'Device Offline Alert',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: const Text(
+                      'Notify if paired phone stops checking in',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    value: settings.offlineAlert,
+                    onChanged: (v) => controller.setOfflineAlert(v),
+                  ),
+                ],
+              ),
+            ),
+            const Gap(20),
+
+            // OEM Battery & Permissions Wizard
+            const _SectionHeader('OEM Battery & Permissions Wizard'),
+            BentoCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -491,7 +637,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                     'Keep NotifySync running reliably in the background across Samsung, Huawei, and Android 13+ devices.',
                     style: TextStyle(
                       color: AppTheme.textSecondary,
-                      fontSize: 13,
+                      fontSize: 12.5,
                       height: 1.35,
                     ),
                   ),
@@ -506,17 +652,16 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                         .read(nativeDeviceBridgeProvider)
                         .openNotificationListenerSettings(),
                   ),
-                  const Gap(12),
+                  const Gap(10),
                   _WizardItem(
                     title: 'Android 13+ Notification Permission',
                     description:
                         'Allows NotifySync to display synced alerts and status.',
                     done: _postNotificationsGranted,
-                    actionLabel:
-                        _postNotificationsGranted ? 'Allowed' : 'Allow',
+                    actionLabel: _postNotificationsGranted ? 'Allowed' : 'Allow',
                     onPressed: _requestNotificationPermission,
                   ),
-                  const Gap(12),
+                  const Gap(10),
                   _WizardItem(
                     title: 'Cellular Signal Access (Phone State)',
                     description:
@@ -525,7 +670,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                     actionLabel: _phoneStateGranted ? 'Granted' : 'Grant',
                     onPressed: _requestPhonePermission,
                   ),
-                  const Gap(12),
+                  const Gap(10),
                   _WizardItem(
                     title: 'Samsung S10 (Android 11)',
                     description:
@@ -536,7 +681,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                         .read(nativeDeviceBridgeProvider)
                         .openOemBatterySettings(),
                   ),
-                  const Gap(12),
+                  const Gap(10),
                   _WizardItem(
                     title: 'Huawei EMUI 9.1 (Protected Apps)',
                     description:
@@ -550,77 +695,132 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                 ],
               ),
             ),
-          ),
-          const Gap(20),
+            const Gap(20),
 
-          // Security & Pairing
-          const _SectionHeader('Security'),
-          Card(
-            child: Column(
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.fingerprint_rounded),
-                  title: const Text('Biometric / PIN App Lock'),
-                  subtitle: const Text(
-                    'Require unlock when opening or resuming NotifySync',
+            // Security
+            const _SectionHeader('Security'),
+            BentoCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    secondary: const _IconBadge(
+                      icon: Icons.fingerprint_rounded,
+                      color: AppTheme.purpleSoft,
+                    ),
+                    title: const Text(
+                      'Biometric / PIN App Lock',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: const Text(
+                      'Require unlock when opening or resuming NotifySync',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                    value: settings.appLockEnabled,
+                    onChanged: _toggleAppLock,
                   ),
-                  value: settings.appLockEnabled,
-                  onChanged: _toggleAppLock,
-                ),
-                const Divider(indent: 56),
-                ListTile(
-                  enabled: settings.appLockEnabled,
-                  leading: const Icon(Icons.timer_outlined),
-                  title: const Text('Lock After'),
-                  subtitle: Text(settings.appLockTimeout.label),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: settings.appLockEnabled
-                      ? () => _pickAppLockTimeout(settings.appLockTimeout)
-                      : null,
-                ),
-                const Divider(indent: 56),
-                ListTile(
-                  leading: const Icon(Icons.pin_outlined),
-                  title: Text(_hasPin ? 'Change PIN' : 'Set PIN'),
-                  subtitle: Text(
-                    _hasPin ? 'PIN fallback is active' : 'No PIN configured',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: _showSetPinDialog,
-                ),
-                if (_hasPin) ...[
-                  const Divider(indent: 56),
+                  const Divider(indent: 62, endIndent: 14),
                   ListTile(
-                    leading: const Icon(Icons.lock_reset_rounded),
-                    title: const Text('Remove PIN'),
-                    onTap: () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      await ref.read(appLockServiceProvider).clearPin();
-                      if (!mounted) return;
-                      setState(() => _hasPin = false);
-                      messenger.showSnackBar(
-                        const SnackBar(content: Text('PIN removed')),
-                      );
-                    },
+                    enabled: settings.appLockEnabled,
+                    leading: const _IconBadge(
+                      icon: Icons.timer_outlined,
+                      color: AppTheme.cyan,
+                    ),
+                    title: const Text(
+                      'Lock After',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      settings.appLockTimeout.label,
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: settings.appLockEnabled
+                        ? () => _pickAppLockTimeout(settings.appLockTimeout)
+                        : null,
                   ),
+                  const Divider(indent: 62, endIndent: 14),
+                  ListTile(
+                    leading: const _IconBadge(
+                      icon: Icons.pin_outlined,
+                      color: AppTheme.blueBright,
+                    ),
+                    title: Text(
+                      _hasPin ? 'Change PIN' : 'Set PIN',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                    ),
+                    subtitle: Text(
+                      _hasPin ? 'PIN fallback is active' : 'No PIN configured',
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _showSetPinDialog,
+                  ),
+                  if (_hasPin) ...[
+                    const Divider(indent: 62, endIndent: 14),
+                    ListTile(
+                      leading: const _IconBadge(
+                        icon: Icons.lock_reset_rounded,
+                        color: AppTheme.amber,
+                      ),
+                      title: const Text(
+                        'Remove PIN',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+                      onTap: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        await ref.read(appLockServiceProvider).clearPin();
+                        if (!mounted) return;
+                        setState(() => _hasPin = false);
+                        messenger.showSnackBar(
+                          const SnackBar(content: Text('PIN removed')),
+                        );
+                      },
+                    ),
+                  ],
                 ],
-              ],
-            ),
-          ),
-          const Gap(16),
-          OutlinedButton.icon(
-            onPressed: _confirmUnpair,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppTheme.errorRed,
-              side: BorderSide(
-                color: AppTheme.errorRed.withValues(alpha: 0.6),
               ),
-              padding: const EdgeInsets.symmetric(vertical: 14),
             ),
-            icon: const Icon(Icons.link_off_rounded),
-            label: const Text('Unpair & Revoke'),
-          ),
-        ],
+            const Gap(16),
+
+            // Destructive Unpair & Revoke button
+            OutlinedButton.icon(
+              onPressed: _confirmUnpair,
+              style: OutlinedButton.styleFrom(
+                backgroundColor: const Color(0xFF1E1316),
+                foregroundColor: AppTheme.redSoft,
+                side: BorderSide(
+                  color: AppTheme.redSoft.withValues(alpha: 0.65),
+                  width: 1.2,
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: const Icon(Icons.link_off_rounded, size: 18),
+              label: const Text(
+                'Unpair & Revoke',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -639,11 +839,31 @@ class _SectionHeader extends StatelessWidget {
         title.toUpperCase(),
         style: const TextStyle(
           color: AppTheme.textSecondary,
-          fontSize: 11,
+          fontSize: 10.5,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.8,
         ),
       ),
+    );
+  }
+}
+
+class _IconBadge extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+
+  const _IconBadge({required this.icon, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(icon, color: color, size: 18),
     );
   }
 }
@@ -668,12 +888,12 @@ class _WizardItem extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppTheme.cardElevated,
-        borderRadius: BorderRadius.circular(12),
+        color: AppTheme.cardAlt,
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: done
-              ? AppTheme.onlineGreen.withValues(alpha: 0.35)
-              : Colors.white.withValues(alpha: 0.06),
+              ? AppTheme.green.withValues(alpha: 0.4)
+              : AppTheme.border,
         ),
       ),
       child: Column(
@@ -686,7 +906,7 @@ class _WizardItem extends StatelessWidget {
                     ? Icons.check_circle_rounded
                     : Icons.radio_button_unchecked_rounded,
                 size: 18,
-                color: done ? AppTheme.onlineGreen : AppTheme.electricBlue,
+                color: done ? AppTheme.green : AppTheme.blueBright,
               ),
               const Gap(8),
               Expanded(
@@ -694,8 +914,8 @@ class _WizardItem extends StatelessWidget {
                   title,
                   style: const TextStyle(
                     color: AppTheme.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -706,7 +926,7 @@ class _WizardItem extends StatelessWidget {
             description,
             style: const TextStyle(
               color: AppTheme.textSecondary,
-              fontSize: 12,
+              fontSize: 11.5,
               height: 1.35,
             ),
           ),

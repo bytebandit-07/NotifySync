@@ -75,7 +75,7 @@ class _AppIconWidgetState extends ConsumerState<AppIconWidget> {
     final bytes = _bytes;
     if (bytes != null && bytes.isNotEmpty) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(size * 0.25),
+        borderRadius: BorderRadius.circular(size * 0.28),
         child: Image.memory(
           bytes,
           width: size,
@@ -95,16 +95,16 @@ class _AppIconWidgetState extends ConsumerState<AppIconWidget> {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: AppTheme.electricBlue.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(size * 0.25),
+        color: AppTheme.blue.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(size * 0.28),
         border: Border.all(
-          color: AppTheme.electricBlue.withValues(alpha: 0.28),
+          color: AppTheme.blue.withValues(alpha: 0.3),
         ),
       ),
       child: Icon(
         Icons.notifications_none_rounded,
-        color: AppTheme.electricBlue,
-        size: size * 0.55,
+        color: AppTheme.blueBright,
+        size: size * 0.54,
       ),
     );
   }

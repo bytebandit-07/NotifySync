@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:notify_sync/core/theme/app_theme.dart';
+import 'package:notify_sync/core/widgets/animated_battery_meter.dart';
+import 'package:notify_sync/core/widgets/notify_sync_logo.dart';
 import 'package:notify_sync/features/dashboard/home_shell.dart';
 import 'package:notify_sync/features/pairing/pairing_screen.dart';
 import 'package:notify_sync/main.dart';
@@ -84,6 +87,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(PairingScreen), findsOneWidget);
+    expect(find.byType(NotifySyncLogo), findsOneWidget);
     expect(find.byType(HomeShell), findsNothing);
     expect(find.text('Show Code (Host)'), findsOneWidget);
     expect(find.text('Connect (Join)'), findsOneWidget);
@@ -112,6 +116,8 @@ void main() {
     expect(find.text('Settings'), findsOneWidget);
 
     // Peer telemetry card renders expected status values.
+    expect(find.byType(NotifySyncLogo), findsWidgets);
+    expect(find.byType(AnimatedBatteryMeter), findsOneWidget);
     expect(find.text('Huawei Nova'), findsWidgets);
     expect(find.text('82%'), findsOneWidget);
 
@@ -128,5 +134,55 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('HISTORY & AUTO-CLEANUP'), findsOneWidget);
     expect(find.text('Keep History For'), findsOneWidget);
+  });
+
+  testWidgets('NotifySyncLogo renders bare and badge variants cleanly',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Row(
+            children: [
+              NotifySyncLogo(size: 36),
+              NotifySyncLogo(size: 48, showBadge: true),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(NotifySyncLogo), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'AnimatedBatteryMeter renders normal, low, unknown, and charging states',
+      (WidgetTester tester) async {
+    expect(AnimatedBatteryMeter.colorForLevel(85), AppTheme.green);
+    expect(AnimatedBatteryMeter.colorForLevel(35), AppTheme.amber);
+    expect(AnimatedBatteryMeter.colorForLevel(12), AppTheme.red);
+    expect(AnimatedBatteryMeter.colorForLevel(-1), AppTheme.dim);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Row(
+            children: [
+              AnimatedBatteryMeter(batteryLevel: 85, isCharging: false),
+              AnimatedBatteryMeter(batteryLevel: 12, isCharging: false),
+              AnimatedBatteryMeter(batteryLevel: -1, isCharging: false),
+              AnimatedBatteryMeter(batteryLevel: 64, isCharging: true),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(AnimatedBatteryMeter), findsNWidgets(4));
+    expect(find.byIcon(Icons.bolt_rounded), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 import 'package:notify_sync/core/app_icon_widget.dart';
 import 'package:notify_sync/core/theme/app_theme.dart';
+import 'package:notify_sync/core/widgets/bento_card.dart';
 import 'package:notify_sync/models/pair_models.dart';
 import 'package:notify_sync/services/app_providers.dart';
 
@@ -70,8 +71,9 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
       final apps = await ref
           .read(nativeDeviceBridgeProvider)
           .getInstalledApps(includeSystem: true);
-      final sorted = [...apps]
-        ..sort((a, b) => a.appName.toLowerCase().compareTo(b.appName.toLowerCase()));
+      final sorted = [...apps]..sort(
+          (a, b) => a.appName.toLowerCase().compareTo(b.appName.toLowerCase()),
+        );
       if (!mounted) return;
       setState(() {
         _apps = sorted;
@@ -91,7 +93,8 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
         .map((a) => a.packageName)
         .where((pkg) => preset.packages.contains(pkg))
         .toList();
-    final target = installedMatches.isNotEmpty ? installedMatches : preset.packages;
+    final target =
+        installedMatches.isNotEmpty ? installedMatches : preset.packages;
     return target.any(allowedSet.contains);
   }
 
@@ -103,7 +106,8 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
         .map((a) => a.packageName)
         .where((pkg) => preset.packages.contains(pkg))
         .toList();
-    final target = installedMatches.isNotEmpty ? installedMatches : preset.packages;
+    final target =
+        installedMatches.isNotEmpty ? installedMatches : preset.packages;
 
     if (target.any(next.contains)) {
       next.removeAll(target);
@@ -125,7 +129,9 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
     final q = _query.trim().toLowerCase();
 
     final filtered = _apps.where((app) {
-      if (!_showSystemApps && app.isSystemApp && !allowedSet.contains(app.packageName)) {
+      if (!_showSystemApps &&
+          app.isSystemApp &&
+          !allowedSet.contains(app.packageName)) {
         return false;
       }
       if (q.isEmpty) return true;
@@ -134,40 +140,78 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
     }).toList();
 
     return Scaffold(
+      backgroundColor: AppTheme.bg,
       appBar: AppBar(
-        title: const Text('Synced Apps'),
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Synced Apps'),
+            Text(
+              'TARGET FILTER',
+              style: TextStyle(
+                color: AppTheme.green,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.8,
+              ),
+            ),
+          ],
+        ),
         actions: [
-          IconButton(
-            tooltip: 'Reload Apps',
-            onPressed: _loadApps,
-            icon: const Icon(Icons.refresh_rounded),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: IconButton(
+              tooltip: 'Reload Apps',
+              onPressed: _loadApps,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
           ),
         ],
       ),
       body: Column(
         children: [
-          // Allow All Master Switch
+          // Allow All Hero Bento Card
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Card(
+            child: BentoCard(
+              color: const Color(0xFF141A26),
+              borderColor: settings.allowAllApps
+                  ? AppTheme.blue.withValues(alpha: 0.55)
+                  : AppTheme.border,
+              glowColor: AppTheme.blue,
+              glowAlignment: Alignment.topRight,
+              glowOpacity: settings.allowAllApps ? 0.28 : 0.14,
+              padding: EdgeInsets.zero,
               child: SwitchListTile(
                 value: settings.allowAllApps,
                 onChanged: (value) => controller.setAllowAllApps(value),
-                secondary: const Icon(
-                  Icons.apps_rounded,
-                  color: AppTheme.electricBlue,
+                secondary: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: AppTheme.blue.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(
+                    Icons.apps_rounded,
+                    color: AppTheme.blueBright,
+                    size: 20,
+                  ),
                 ),
                 title: const Text(
                   'Allow All Apps',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
                 ),
                 subtitle: Text(
                   settings.allowAllApps
                       ? 'Notifications from all apps will be synced'
-                      : '${allowedSet.length} app${allowedSet.length == 1 ? '' : 's'} selected',
+                      : '${allowedSet.length} of ${_apps.length} installed apps selected',
                   style: const TextStyle(
                     color: AppTheme.textSecondary,
-                    fontSize: 12,
+                    fontSize: 11.5,
                   ),
                 ),
               ),
@@ -176,7 +220,7 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
 
           // Quick Presets
           SizedBox(
-            height: 40,
+            height: 38,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -184,19 +228,51 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
               separatorBuilder: (_, _) => const Gap(8),
               itemBuilder: (context, index) {
                 final preset = _presets[index];
-                final active =
-                    !settings.allowAllApps && _isPresetActive(preset, allowedSet);
-                return FilterChip(
-                  label: Text(preset.label),
-                  selected: active,
-                  onSelected: (_) => _togglePreset(preset),
+                final active = !settings.allowAllApps &&
+                    _isPresetActive(preset, allowedSet);
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => _togglePreset(preset),
+                    borderRadius: BorderRadius.circular(11),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: active
+                            ? AppTheme.green.withValues(alpha: 0.15)
+                            : AppTheme.card,
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: active
+                              ? AppTheme.green.withValues(alpha: 0.55)
+                              : AppTheme.border,
+                        ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          preset.label,
+                          style: TextStyle(
+                            color: active
+                                ? AppTheme.green
+                                : AppTheme.textSecondary,
+                            fontSize: 11.5,
+                            fontWeight:
+                                active ? FontWeight.w700 : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 );
               },
             ),
           ),
           const Gap(12),
 
-          // Search bar + System apps toggle
+          // Search bar + System toggle
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
@@ -205,11 +281,11 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
                   child: TextField(
                     controller: _searchController,
                     decoration: InputDecoration(
-                      hintText: 'Search apps...',
-                      prefixIcon: const Icon(Icons.search_rounded),
+                      hintText: 'Search installed apps...',
+                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
                       suffixIcon: _query.isNotEmpty
                           ? IconButton(
-                              icon: const Icon(Icons.close_rounded),
+                              icon: const Icon(Icons.close_rounded, size: 18),
                               onPressed: () {
                                 _searchController.clear();
                                 setState(() => _query = '');
@@ -221,15 +297,45 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
                   ),
                 ),
                 const Gap(8),
-                FilterChip(
-                  label: const Text('System'),
-                  selected: _showSystemApps,
-                  onSelected: (v) => setState(() => _showSystemApps = v),
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () =>
+                        setState(() => _showSystemApps = !_showSystemApps),
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      height: 48,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(
+                        color: _showSystemApps
+                            ? AppTheme.blue.withValues(alpha: 0.18)
+                            : AppTheme.card,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _showSystemApps
+                              ? AppTheme.blue.withValues(alpha: 0.65)
+                              : AppTheme.border,
+                        ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          'System',
+                          style: TextStyle(
+                            color: _showSystemApps
+                                ? AppTheme.blueBright
+                                : AppTheme.textSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
-          const Gap(8),
+          const Gap(12),
 
           Expanded(
             child: _loading
@@ -265,42 +371,76 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
                               style: TextStyle(color: AppTheme.textSecondary),
                             ),
                           )
-                        : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                            itemCount: filtered.length,
-                            separatorBuilder: (_, _) => const Divider(indent: 68),
-                            itemBuilder: (context, index) {
-                              final app = filtered[index];
-                              final selected = allowedSet.contains(app.packageName);
-                              return SwitchListTile(
-                                secondary: AppIconWidget(
-                                  packageName: app.packageName,
-                                  size: 40,
-                                ),
-                                title: Text(
-                                  app.appName,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
+                        : Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                            child: BentoCard(
+                              padding: EdgeInsets.zero,
+                              child: SwitchTheme(
+                                data: SwitchThemeData(
+                                  thumbColor: WidgetStateProperty.resolveWith(
+                                    (states) => states
+                                            .contains(WidgetState.selected)
+                                        ? Colors.white
+                                        : const Color(0xFF5B6475),
+                                  ),
+                                  trackColor: WidgetStateProperty.resolveWith(
+                                    (states) => states
+                                            .contains(WidgetState.selected)
+                                        ? AppTheme.green
+                                        : AppTheme.borderSoft,
+                                  ),
+                                  trackOutlineColor:
+                                      WidgetStateProperty.resolveWith(
+                                    (states) => states
+                                            .contains(WidgetState.selected)
+                                        ? AppTheme.green.withValues(alpha: 0.45)
+                                        : const Color(0xFF2E3545),
                                   ),
                                 ),
-                                subtitle: Text(
-                                  app.packageName,
-                                  style: const TextStyle(
-                                    color: AppTheme.textSecondary,
-                                    fontSize: 11,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                value: settings.allowAllApps ? true : selected,
-                                onChanged: settings.allowAllApps
-                                    ? null
-                                    : (value) => controller.togglePackage(
-                                          app.packageName,
-                                          value,
+                                child: ListView.separated(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 4),
+                                  itemCount: filtered.length,
+                                  separatorBuilder: (_, _) =>
+                                      const Divider(indent: 68, endIndent: 14),
+                                  itemBuilder: (context, index) {
+                                    final app = filtered[index];
+                                    final selected =
+                                        allowedSet.contains(app.packageName);
+                                    return SwitchListTile(
+                                      secondary: AppIconWidget(
+                                        packageName: app.packageName,
+                                        size: 40,
+                                      ),
+                                      title: Text(
+                                        app.appName,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
                                         ),
-                              );
-                            },
+                                      ),
+                                      subtitle: Text(
+                                        app.packageName,
+                                        style: const TextStyle(
+                                          color: AppTheme.textSecondary,
+                                          fontSize: 10.5,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      value: settings.allowAllApps
+                                          ? true
+                                          : selected,
+                                      onChanged: settings.allowAllApps
+                                          ? null
+                                          : (value) => controller.togglePackage(
+                                                app.packageName,
+                                                value,
+                                              ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
                           ),
           ),
         ],

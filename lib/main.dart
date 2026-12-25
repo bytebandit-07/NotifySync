@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:notify_sync/core/theme/app_theme.dart';
+import 'package:notify_sync/core/widgets/notify_sync_logo.dart';
 import 'package:notify_sync/features/dashboard/home_shell.dart';
 import 'package:notify_sync/features/pairing/pairing_screen.dart';
 import 'package:notify_sync/services/app_providers.dart';
@@ -58,44 +59,64 @@ class _SplashScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.black,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
+      backgroundColor: AppTheme.bg,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: DecoratedBox(
               decoration: BoxDecoration(
-                color: AppTheme.electricBlue.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: AppTheme.electricBlue.withValues(alpha: 0.35),
+                gradient: RadialGradient(
+                  center: const Alignment(0, -0.15),
+                  radius: 0.75,
+                  colors: [
+                    AppTheme.blue.withValues(alpha: 0.16),
+                    AppTheme.bg.withValues(alpha: 0),
+                  ],
                 ),
               ),
-              child: const Icon(
-                Icons.sync_rounded,
-                color: AppTheme.electricBlue,
-                size: 38,
-              ),
             ),
-            const SizedBox(height: 16),
-            const Text(
-              'NotifySync',
-              style: TextStyle(
-                color: AppTheme.textPrimary,
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-              ),
+          ),
+          Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const NotifySyncLogo(
+                  size: 80,
+                  showBadge: true,
+                  badgeRadius: 24,
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'NotifySync',
+                  style: TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'End-to-end encrypted sync',
+                  style: TextStyle(
+                    color: AppTheme.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: AppTheme.blueBright.withValues(alpha: 0.9),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 20),
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.5),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
