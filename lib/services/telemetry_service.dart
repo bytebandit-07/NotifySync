@@ -83,10 +83,15 @@ class TelemetryService {
     };
 
     if (roomKey != null) {
-      updateData['telemetryEncrypted'] = await _crypto.encryptMap(
-        telemetry.toMap(),
-        roomKey,
-      );
+      final isBridgeEmpty = telemetry.batteryLevel < 0 &&
+          !telemetry.wifiConnected &&
+          !telemetry.mobileDataConnected;
+      if (!isBridgeEmpty) {
+        updateData['telemetryEncrypted'] = await _crypto.encryptMap(
+          telemetry.toMap(),
+          roomKey,
+        );
+      }
     }
 
     await _db
@@ -110,6 +115,12 @@ class TelemetryService {
       final data = doc.data();
       if (data == null) return;
       final ts = data['refreshRequestedAt'];
+      final requestedBy = data['refreshRequestedBy'] as String?;
+      final myUid = _settings.getMyDeviceIdSync() ??
+          (_firebaseReady ? _auth.currentUser?.uid : null);
+      if (requestedBy != null && myUid != null && requestedBy == myUid) {
+        return;
+      }
       if (ts is Timestamp) {
         final requestedAt = ts.toDate();
         if (_lastHandledRefresh == null ||

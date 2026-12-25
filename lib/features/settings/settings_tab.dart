@@ -18,6 +18,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
     with WidgetsBindingObserver {
   bool _listenerEnabled = false;
   bool _postNotificationsGranted = false;
+  bool _phoneStateGranted = false;
   bool _hasPin = false;
 
   @override
@@ -43,6 +44,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   Future<void> _refreshStatuses() async {
     bool listener = false;
     bool notifPerm = false;
+    bool phonePerm = false;
     bool hasPin = false;
     try {
       listener = await ref
@@ -53,12 +55,16 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       notifPerm = await Permission.notification.isGranted;
     } catch (_) {}
     try {
+      phonePerm = await Permission.phone.isGranted;
+    } catch (_) {}
+    try {
       hasPin = await ref.read(appLockServiceProvider).hasPin();
     } catch (_) {}
     if (!mounted) return;
     setState(() {
       _listenerEnabled = listener;
       _postNotificationsGranted = notifPerm;
+      _phoneStateGranted = phonePerm;
       _hasPin = hasPin;
     });
   }
@@ -229,11 +235,12 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   }
 
   Future<void> _requestNotificationPermission() async {
+    final messenger = ScaffoldMessenger.of(context);
     try {
       final status = await Permission.notification.request();
       if (!mounted) return;
       setState(() => _postNotificationsGranted = status.isGranted);
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(
             status.isGranted
@@ -243,11 +250,33 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
         ),
       );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not request permission: $e')),
-        );
-      }
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not request permission: $e')),
+      );
+    }
+  }
+
+  Future<void> _requestPhonePermission() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final status = await Permission.phone.request();
+      if (!mounted) return;
+      setState(() => _phoneStateGranted = status.isGranted);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            status.isGranted
+                ? 'Phone state permission granted'
+                : 'Permission denied — enable it in Android Settings for signal bars',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not request permission: $e')),
+      );
     }
   }
 
@@ -423,6 +452,15 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                     actionLabel:
                         _postNotificationsGranted ? 'Allowed' : 'Allow',
                     onPressed: _requestNotificationPermission,
+                  ),
+                  const Gap(12),
+                  _WizardItem(
+                    title: 'Cellular Signal Access (Phone State)',
+                    description:
+                        'Needed on Android 9/11 to report SIM state, carrier, and signal bars.',
+                    done: _phoneStateGranted,
+                    actionLabel: _phoneStateGranted ? 'Granted' : 'Grant',
+                    onPressed: _requestPhonePermission,
                   ),
                   const Gap(12),
                   _WizardItem(

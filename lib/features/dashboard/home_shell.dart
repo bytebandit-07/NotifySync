@@ -5,6 +5,7 @@ import 'package:notify_sync/core/theme/app_theme.dart';
 import 'package:notify_sync/features/dashboard/dashboard_tab.dart';
 import 'package:notify_sync/features/notifications/notifications_tab.dart';
 import 'package:notify_sync/features/settings/settings_tab.dart';
+import 'package:notify_sync/models/pair_models.dart';
 import 'package:notify_sync/services/app_providers.dart';
 
 class HomeShell extends ConsumerStatefulWidget {
@@ -29,6 +30,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _checkInitialLock();
+    _syncTelemetry();
   }
 
   @override
@@ -45,9 +47,18 @@ class _HomeShellState extends ConsumerState<HomeShell>
       if (lockEnabled) {
         _lockApp();
       }
-    } else if (state == AppLifecycleState.resumed && _isLocked && !_isAuthenticating) {
-      _refreshAuthCapabilities(autoPrompt: false);
+    } else if (state == AppLifecycleState.resumed) {
+      _syncTelemetry();
+      if (_isLocked && !_isAuthenticating) {
+        _refreshAuthCapabilities(autoPrompt: false);
+      }
     }
+  }
+
+  void _syncTelemetry() {
+    final telemetry = ref.read(telemetryServiceProvider);
+    telemetry.listenForRefreshCommands();
+    telemetry.uploadMyTelemetry().catchError((_) {});
   }
 
   Future<void> _checkInitialLock() async {
@@ -148,6 +159,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<PairedDeviceInfo?>>(peerDeviceProvider, (_, next) {
+      final peer = next.valueOrNull;
+      if (peer != null) {
+        ref.read(telemetryServiceProvider).evaluateSmartAlerts(peer).catchError((_) {});
+      }
+    });
+
     final lockEnabled = ref.watch(
       appSettingsProvider.select((s) => s.appLockEnabled),
     );

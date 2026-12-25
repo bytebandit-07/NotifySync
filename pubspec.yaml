@@ -30,6 +30,8 @@ dependencies:
   flutter_background_service: ^5.1.0
   flutter_local_notifications: ^20.0.0
   cryptography: ^2.7.0
+  device_telemetry:
+    path: packages/device_telemetry
 
 dev_dependencies:
   flutter_test:

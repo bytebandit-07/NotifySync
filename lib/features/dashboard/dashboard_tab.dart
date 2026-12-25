@@ -106,7 +106,10 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     if (_refreshingPeer) return;
     setState(() => _refreshingPeer = true);
     try {
-      await ref.read(pairingServiceProvider).requestPeerStatusRefresh();
+      await Future.wait([
+        ref.read(telemetryServiceProvider).uploadMyTelemetry(),
+        ref.read(pairingServiceProvider).requestPeerStatusRefresh(),
+      ]);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Requested live status update')),

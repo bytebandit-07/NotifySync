@@ -1,0 +1,15 @@
+name: device_telemetry
+description: Local Android FlutterPlugin for NotifySync device telemetry, installed apps, icons, and OEM battery settings (available in both UI and headless background isolates).
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+  flutter: '>=3.10.0'
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.batman.device_telemetry
+        pluginClass: DeviceTelemetryPlugin
