@@ -96,7 +96,7 @@ class BentoColors extends ThemeExtension<BentoColors> {
     divider: Color(0xFFE8EDF5),
     textPrimary: Color(0xFF0F172A),
     textSecondary: Color(0xFF64748B),
-    dim: Color(0xFF94A3B8),
+    dim: Color(0xFF64748B),
     logoColor: Color(0xFF0F172A),
     unlitBar: Color(0xFFD5DFEC),
     trayBg: Color(0xFFE9EEF6),
