@@ -23,4 +23,44 @@ void main() {
       expect(UpdateService.isNewerVersion('v2.1.0-rc1', '2.1.0'), isFalse);
     });
   });
+
+  group('UpdateService.parseTagFromRedirectLocation', () {
+    test('extracts release tag from standard GitHub redirect URLs', () {
+      expect(
+        UpdateService.parseTagFromRedirectLocation(
+          'https://github.com/bytebandit-07/NotifySync/releases/tag/v2.1.1',
+        ),
+        'v2.1.1',
+      );
+      expect(
+        UpdateService.parseTagFromRedirectLocation(
+          '/bytebandit-07/NotifySync/releases/tag/v2.2.0?foo=bar',
+        ),
+        'v2.2.0',
+      );
+      expect(
+        UpdateService.parseTagFromRedirectLocation(
+          'https://github.com/bytebandit-07/NotifySync/releases/tag/2.3.0#notes',
+        ),
+        '2.3.0',
+      );
+    });
+
+    test('returns null when redirect has no release tag', () {
+      expect(UpdateService.parseTagFromRedirectLocation(null), isNull);
+      expect(UpdateService.parseTagFromRedirectLocation(''), isNull);
+      expect(
+        UpdateService.parseTagFromRedirectLocation(
+          'https://github.com/bytebandit-07/NotifySync/releases',
+        ),
+        isNull,
+      );
+      expect(
+        UpdateService.parseTagFromRedirectLocation(
+          'https://github.com/bytebandit-07/NotifySync/releases/tag/',
+        ),
+        isNull,
+      );
+    });
+  });
 }
