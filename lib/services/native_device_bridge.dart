@@ -111,4 +111,21 @@ class NativeDeviceBridge {
       return false;
     }
   }
+
+  Future<bool> startFindMyDeviceRing() async {
+    try {
+      return await _channel.invokeMethod<bool>('startFindMyDeviceRing') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> stopFindMyDeviceRing() async {
+    try {
+      return await _channel.invokeMethod<bool>('stopFindMyDeviceRing') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

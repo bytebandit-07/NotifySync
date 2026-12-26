@@ -428,6 +428,18 @@ class PairingService {
     );
   }
 
+  Future<void> requestPeerRing() async {
+    final pairId = _settings.getPairIdSync() ?? await _settings.getPairId();
+    if (!_firebaseReady || pairId == null) return;
+    await _db.collection('pairs').doc(pairId).set(
+      {
+        'ringRequestedAt': FieldValue.serverTimestamp(),
+        'ringRequestedBy': _auth.currentUser?.uid,
+      },
+      SetOptions(merge: true),
+    );
+  }
+
   Future<void> setPeerMuted(bool muted) async {
     await _settings.load();
     final settings = _settings.loadSync();

@@ -12,15 +12,22 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.telephony.CellInfoCdma
 import android.telephony.CellInfoGsm
@@ -42,6 +49,10 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var applicationContext: Context
     private val executor = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var ringPlayer: MediaPlayer? = null
+    private var ringVibrator: Vibrator? = null
+    private var savedAlarmVolume: Int? = null
+    private var stopRingRunnable: Runnable? = null
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         applicationContext = binding.applicationContext
@@ -50,6 +61,7 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        stopFindMyDeviceRing()
         channel.setMethodCallHandler(null)
         executor.shutdown()
     }
@@ -105,6 +117,14 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
             "isNotificationListenerEnabled" -> {
                 result.success(isNotificationListenerEnabled())
+            }
+
+            "startFindMyDeviceRing" -> {
+                mainHandler.post { result.success(startFindMyDeviceRing()) }
+            }
+
+            "stopFindMyDeviceRing" -> {
+                mainHandler.post { result.success(stopFindMyDeviceRing()) }
             }
 
             else -> result.notImplemented()
@@ -197,16 +217,44 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
 
         if (wifiConnected) {
-            try {
-                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                @Suppress("DEPRECATION")
-                val info = wm?.connectionInfo
-                val rawSsid = info?.ssid
-                if (!rawSsid.isNullOrBlank() && rawSsid != "<unknown ssid>") {
-                    wifiSsid = rawSsid.trim('"')
+            // Prefer NetworkCapabilities.transportInfo (WifiInfo) on API 31+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    val cm =
+                        applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                    if (cm != null) {
+                        val activeCaps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                        val activeWifiInfo = activeCaps?.transportInfo as? WifiInfo
+                        wifiSsid = sanitizeSsid(activeWifiInfo?.ssid)
+
+                        if (wifiSsid == null) {
+                            @Suppress("DEPRECATION")
+                            for (net in cm.allNetworks) {
+                                val caps = cm.getNetworkCapabilities(net) ?: continue
+                                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue
+                                val info = caps.transportInfo as? WifiInfo
+                                val candidate = sanitizeSsid(info?.ssid)
+                                if (candidate != null) {
+                                    wifiSsid = candidate
+                                    break
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
                 }
-            } catch (_: Throwable) {
-                wifiSsid = null
+            }
+
+            // Fallback to WifiManager.connectionInfo (Android 9–11 & OEM compatibility)
+            if (wifiSsid == null) {
+                try {
+                    val wm =
+                        applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                    @Suppress("DEPRECATION")
+                    wifiSsid = sanitizeSsid(wm?.connectionInfo?.ssid)
+                } catch (_: Throwable) {
+                    wifiSsid = null
+                }
             }
         }
 
@@ -567,6 +615,115 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 false
             }
         }
+    }
+
+    private fun sanitizeSsid(rawSsid: String?): String? {
+        if (rawSsid.isNullOrBlank()) return null
+        val cleaned = rawSsid.trim().trim('"').trim()
+        if (cleaned.isEmpty()) return null
+        if (cleaned.equals("<unknown ssid>", ignoreCase = true)) return null
+        if (cleaned.equals("0x", ignoreCase = true)) return null
+        return cleaned
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startFindMyDeviceRing(): Boolean {
+        return try {
+            stopFindMyDeviceRing()
+
+            val am = applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (am != null) {
+                val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                if (maxVol > 0) {
+                    savedAlarmVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
+                    val targetVol = (maxVol * 0.85).toInt().coerceAtLeast(1)
+                    am.setStreamVolume(AudioManager.STREAM_ALARM, targetVol, 0)
+                }
+            }
+
+            val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+            if (alarmUri != null) {
+                val player = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    setDataSource(applicationContext, alarmUri)
+                    isLooping = true
+                    prepare()
+                    start()
+                }
+                ringPlayer = player
+            }
+
+            // Gentle repeating vibration pattern (API 26+ safe)
+            try {
+                val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val vm = applicationContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                    vm?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    applicationContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                }
+                if (vibrator != null && vibrator.hasVibrator()) {
+                    val pattern = longArrayOf(0, 500, 400, 500, 800)
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
+                    ringVibrator = vibrator
+                }
+            } catch (_: Throwable) {
+            }
+
+            val runnable = Runnable { stopFindMyDeviceRing() }
+            stopRingRunnable = runnable
+            mainHandler.postDelayed(runnable, 30_000L)
+            true
+        } catch (_: Throwable) {
+            stopFindMyDeviceRing()
+            false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopFindMyDeviceRing(): Boolean {
+        try {
+            stopRingRunnable?.let { mainHandler.removeCallbacks(it) }
+            stopRingRunnable = null
+        } catch (_: Throwable) {
+        }
+
+        try {
+            ringPlayer?.apply {
+                if (isPlaying) stop()
+                release()
+            }
+        } catch (_: Throwable) {
+        } finally {
+            ringPlayer = null
+        }
+
+        try {
+            ringVibrator?.cancel()
+        } catch (_: Throwable) {
+        } finally {
+            ringVibrator = null
+        }
+
+        val prevVol = savedAlarmVolume
+        if (prevVol != null) {
+            try {
+                val am = applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                am?.setStreamVolume(AudioManager.STREAM_ALARM, prevVol, 0)
+            } catch (_: Throwable) {
+            } finally {
+                savedAlarmVolume = null
+            }
+        }
+        return true
     }
 
     private fun isNotificationListenerEnabled(): Boolean {

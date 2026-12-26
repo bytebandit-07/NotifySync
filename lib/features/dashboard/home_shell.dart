@@ -322,7 +322,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                         ),
                         const Gap(6),
                         const Text(
-                          'Unlock to access encrypted notifications and live device status.',
+                          'Unlock to access your synced notifications and device status.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: AppTheme.textSecondary,

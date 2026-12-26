@@ -20,6 +20,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   bool _listenerEnabled = false;
   bool _postNotificationsGranted = false;
   bool _phoneStateGranted = false;
+  bool _locationGranted = false;
   bool _hasPin = false;
 
   @override
@@ -46,6 +47,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
     bool listener = false;
     bool notifPerm = false;
     bool phonePerm = false;
+    bool locationPerm = false;
     bool hasPin = false;
     try {
       listener = await ref
@@ -59,6 +61,9 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       phonePerm = await Permission.phone.isGranted;
     } catch (_) {}
     try {
+      locationPerm = await Permission.locationWhenInUse.isGranted;
+    } catch (_) {}
+    try {
       hasPin = await ref.read(appLockServiceProvider).hasPin();
     } catch (_) {}
     if (!mounted) return;
@@ -66,6 +71,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       _listenerEnabled = listener;
       _postNotificationsGranted = notifPerm;
       _phoneStateGranted = phonePerm;
+      _locationGranted = locationPerm;
       _hasPin = hasPin;
     });
   }
@@ -256,7 +262,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       builder: (ctx) => AlertDialog(
         title: const Text('Unpair & Revoke?'),
         content: const Text(
-          'This disconnects both phones, deletes the encryption key from this device, and stops syncing. You can pair again anytime.',
+          'This disconnects both phones, removes the pairing key from this device, and stops syncing. You can pair again anytime.',
         ),
         actions: [
           TextButton(
@@ -297,7 +303,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
           content: Text(
             status.isGranted
                 ? 'Notification permission granted'
-                : 'Permission denied — enable it in Android Settings',
+                : 'Permission denied — enable it in device Settings',
           ),
         ),
       );
@@ -320,7 +326,30 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
           content: Text(
             status.isGranted
                 ? 'Phone state permission granted'
-                : 'Permission denied — enable it in Android Settings for signal bars',
+                : 'Permission denied — enable it in device Settings',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not request permission: $e')),
+      );
+    }
+  }
+
+  Future<void> _requestLocationPermission() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final status = await Permission.locationWhenInUse.request();
+      if (!mounted) return;
+      setState(() => _locationGranted = status.isGranted);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            status.isGranted
+                ? 'Wi-Fi network name permission granted'
+                : 'Permission denied — enable it in device Settings',
           ),
         ),
       );
@@ -627,67 +656,54 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
             ),
             const Gap(20),
 
-            // OEM Battery & Permissions Wizard
-            const _SectionHeader('OEM Battery & Permissions Wizard'),
+            // Permissions & Background
+            const _SectionHeader('Permissions & Background'),
             BentoCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Keep NotifySync running reliably in the background across Samsung, Huawei, and Android 13+ devices.',
-                    style: TextStyle(
-                      color: AppTheme.textSecondary,
-                      fontSize: 12.5,
-                      height: 1.35,
-                    ),
-                  ),
-                  const Gap(14),
                   _WizardItem(
                     title: 'Notification Access',
-                    description:
-                        'Required to read and forward incoming notifications.',
+                    description: 'Read and sync incoming notifications.',
                     done: _listenerEnabled,
-                    actionLabel: _listenerEnabled ? 'Granted' : 'Open Settings',
+                    actionLabel: _listenerEnabled ? 'Granted' : 'Enable',
                     onPressed: () => ref
                         .read(nativeDeviceBridgeProvider)
                         .openNotificationListenerSettings(),
                   ),
                   const Gap(10),
                   _WizardItem(
-                    title: 'Android 13+ Notification Permission',
+                    title: 'System Alerts',
                     description:
-                        'Allows NotifySync to display synced alerts and status.',
+                        'Display mirrored notifications and device alerts.',
                     done: _postNotificationsGranted,
                     actionLabel: _postNotificationsGranted ? 'Allowed' : 'Allow',
                     onPressed: _requestNotificationPermission,
                   ),
                   const Gap(10),
                   _WizardItem(
-                    title: 'Cellular Signal Access (Phone State)',
+                    title: 'Network & Signal Telemetry',
                     description:
-                        'Needed on Android 9/11 to report SIM state, carrier, and signal bars.',
+                        'Report cellular signal strength and carrier status.',
                     done: _phoneStateGranted,
-                    actionLabel: _phoneStateGranted ? 'Granted' : 'Grant',
+                    actionLabel: _phoneStateGranted ? 'Granted' : 'Allow',
                     onPressed: _requestPhonePermission,
                   ),
                   const Gap(10),
                   _WizardItem(
-                    title: 'Samsung S10 (Android 11)',
-                    description:
-                        'Device care -> Battery -> Background usage limits -> Never sleeping apps -> add NotifySync.',
-                    done: false,
-                    actionLabel: 'Battery Settings',
-                    onPressed: () => ref
-                        .read(nativeDeviceBridgeProvider)
-                        .openOemBatterySettings(),
+                    title: 'Wi-Fi Network Name',
+                    description: 'Display the connected Wi-Fi network name.',
+                    done: _locationGranted,
+                    actionLabel: _locationGranted ? 'Granted' : 'Allow',
+                    onPressed: _requestLocationPermission,
                   ),
                   const Gap(10),
                   _WizardItem(
-                    title: 'Huawei EMUI 9.1 (Protected Apps)',
+                    title: 'Background Activity',
                     description:
-                        'Settings -> Battery -> App launch -> NotifySync -> Manage manually: enable Auto-launch, Secondary launch & Run in background.',
+                        'Disable battery restrictions to keep sync and Find My Device reliable.',
                     done: false,
-                    actionLabel: 'App Launch',
+                    actionLabel: 'Configure',
                     onPressed: () => ref
                         .read(nativeDeviceBridgeProvider)
                         .openOemBatterySettings(),
@@ -983,7 +999,7 @@ class _DeviceNameDialogState extends State<_DeviceNameDialog> {
         textCapitalization: TextCapitalization.words,
         decoration: const InputDecoration(
           labelText: 'Nickname',
-          hintText: 'e.g. Samsung S10',
+          hintText: 'e.g. Primary Phone',
         ),
         onSubmitted: (value) => Navigator.pop(context, value.trim()),
       ),

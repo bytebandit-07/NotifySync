@@ -25,6 +25,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     with WidgetsBindingObserver {
   bool _listenerEnabled = true;
   bool _refreshingPeer = false;
+  bool _ringingPeer = false;
   bool _togglingService = false;
 
   @override
@@ -168,6 +169,42 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     }
   }
 
+  Future<void> _ringPeerDevice() async {
+    if (_ringingPeer) return;
+    setState(() => _ringingPeer = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(pairingServiceProvider).requestPeerRing();
+      if (mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Ringing paired device...')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Could not ring device: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _ringingPeer = false);
+      }
+    }
+  }
+
+  Future<void> _stopLocalRing() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(telemetryServiceProvider).stopRinging();
+      if (mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Stopped ringing on this device')),
+        );
+      }
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
@@ -267,20 +304,22 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
                     peer: peer,
                     remoteMuted: settings.remotePeerMuted,
                     refreshing: _refreshingPeer,
+                    ringingPeer: _ringingPeer,
                     onRefresh: _refreshPeerStatus,
                     onToggleMute: _togglePeerMuted,
+                    onRingPeer: _ringPeerDevice,
+                    onStopRing: _stopLocalRing,
                     onRepair: _repairOrShowCode,
                   ),
                   const Gap(12),
 
-                  // Signature Icy-White Contrast Card — Recent Notifications
+                  // Recent Notifications Bento Card
                   feedAsync.when(
-                    data: (items) => _RecentNotificationsIceCard(
+                    data: (items) => _RecentNotificationsCard(
                       items: items,
                       onOpenFeed: widget.onOpenFeed,
                     ),
                     loading: () => const BentoCard(
-                      isIce: true,
                       padding: EdgeInsets.all(24),
                       child: Center(
                         child: SizedBox(
@@ -288,18 +327,17 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
                           height: 22,
                           child: CircularProgressIndicator(
                             strokeWidth: 2.4,
-                            color: AppTheme.blue,
+                            color: AppTheme.blueBright,
                           ),
                         ),
                       ),
                     ),
                     error: (_, _) => const BentoCard(
-                      isIce: true,
                       padding: EdgeInsets.all(18),
                       child: Text(
                         'Unable to load recent notifications.',
                         style: TextStyle(
-                          color: AppTheme.iceSub,
+                          color: AppTheme.textSecondary,
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                         ),
@@ -345,31 +383,14 @@ class _DashboardHeader extends StatelessWidget {
                 ),
               ),
               Gap(1),
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      'E2E ENCRYPTED',
-                      style: TextStyle(
-                        color: AppTheme.textSecondary,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  Gap(5),
-                  Text(
-                    '• LIVE',
-                    style: TextStyle(
-                      color: AppTheme.amber,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.7,
-                    ),
-                  ),
-                ],
+              Text(
+                'Two-way device sync',
+                style: TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                ),
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
@@ -788,16 +809,22 @@ class _PeerStatusCard extends StatelessWidget {
   final PairedDeviceInfo? peer;
   final bool remoteMuted;
   final bool refreshing;
+  final bool ringingPeer;
   final VoidCallback onRefresh;
   final ValueChanged<bool> onToggleMute;
+  final VoidCallback onRingPeer;
+  final VoidCallback onStopRing;
   final VoidCallback onRepair;
 
   const _PeerStatusCard({
     required this.peer,
     required this.remoteMuted,
     required this.refreshing,
+    required this.ringingPeer,
     required this.onRefresh,
     required this.onToggleMute,
+    required this.onRingPeer,
+    required this.onStopRing,
     required this.onRepair,
   });
 
@@ -958,6 +985,65 @@ class _PeerStatusCard extends StatelessWidget {
               ),
             ],
           ),
+          const Gap(8),
+
+          // Find My Device Row
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: OutlinedButton.icon(
+                  onPressed: ringingPeer ? null : onRingPeer,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: AppTheme.amber.withValues(alpha: 0.14),
+                    foregroundColor: AppTheme.amber,
+                    side: BorderSide(
+                      color: AppTheme.amber.withValues(alpha: 0.48),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 11,
+                    ),
+                  ),
+                  icon: ringingPeer
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppTheme.amber,
+                          ),
+                        )
+                      : const Icon(Icons.ring_volume_rounded, size: 17),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Find Device'),
+                  ),
+                ),
+              ),
+              const Gap(8),
+              Expanded(
+                flex: 2,
+                child: OutlinedButton.icon(
+                  onPressed: onStopRing,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: AppTheme.cardAlt,
+                    foregroundColor: AppTheme.textSecondary,
+                    side: const BorderSide(color: AppTheme.border),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 11,
+                    ),
+                  ),
+                  icon: const Icon(Icons.volume_off_outlined, size: 16),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Stop Ring'),
+                  ),
+                ),
+              ),
+            ],
+          ),
 
           if (peer == null) ...[
             const Gap(8),
@@ -1092,9 +1178,7 @@ class _NetworkTile extends StatelessWidget {
     final String subtitle;
     if (wifi) {
       value = 'Wi-Fi';
-      subtitle = (ssid != null && ssid.isNotEmpty)
-          ? ssid
-          : (mobile ? 'Connected+' : 'Connected');
+      subtitle = (ssid != null && ssid.isNotEmpty) ? ssid : 'Connected';
     } else if (mobile) {
       value = 'Mobile';
       subtitle = 'Data On';
@@ -1235,11 +1319,11 @@ class _RingerTile extends StatelessWidget {
   }
 }
 
-class _RecentNotificationsIceCard extends StatelessWidget {
+class _RecentNotificationsCard extends StatelessWidget {
   final List<SyncedNotification> items;
   final VoidCallback onOpenFeed;
 
-  const _RecentNotificationsIceCard({
+  const _RecentNotificationsCard({
     required this.items,
     required this.onOpenFeed,
   });
@@ -1249,8 +1333,13 @@ class _RecentNotificationsIceCard extends StatelessWidget {
     final recent = items.take(3).toList();
 
     return BentoCard(
-      isIce: true,
-      borderRadius: 24,
+      color: AppTheme.card,
+      borderColor: AppTheme.border,
+      glowColor: AppTheme.blue,
+      glowAlignment: Alignment.topRight,
+      glowOpacity: 0.14,
+      glowRadius: 1.0,
+      borderRadius: 22,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1261,44 +1350,30 @@ class _RecentNotificationsIceCard extends StatelessWidget {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.8),
+                  color: AppTheme.blue.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(11),
                 ),
                 child: const Icon(
                   Icons.inbox_rounded,
-                  color: AppTheme.amber,
-                  size: 19,
+                  color: AppTheme.blueBright,
+                  size: 18,
                 ),
               ),
               const Gap(10),
               const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Recent Notifications',
-                      style: TextStyle(
-                        color: AppTheme.iceText,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      'SYNCED FEED PREVIEW',
-                      style: TextStyle(
-                        color: AppTheme.iceSub,
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.6,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  'Recent Notifications',
+                  style: TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               TextButton(
                 onPressed: onOpenFeed,
                 style: TextButton.styleFrom(
-                  foregroundColor: AppTheme.blue,
+                  foregroundColor: AppTheme.blueBright,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                 ),
                 child: const Text('See All'),
@@ -1310,14 +1385,15 @@ class _RecentNotificationsIceCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.55),
+                color: AppTheme.cardAlt,
                 borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppTheme.border),
               ),
               child: const Row(
                 children: [
                   Icon(
                     Icons.notifications_none_rounded,
-                    color: AppTheme.iceSub,
+                    color: AppTheme.textSecondary,
                     size: 18,
                   ),
                   Gap(10),
@@ -1325,7 +1401,7 @@ class _RecentNotificationsIceCard extends StatelessWidget {
                     child: Text(
                       'No synced notifications yet. New alerts will appear here.',
                       style: TextStyle(
-                        color: AppTheme.iceSub,
+                        color: AppTheme.textSecondary,
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                       ),
@@ -1336,13 +1412,13 @@ class _RecentNotificationsIceCard extends StatelessWidget {
             )
           else
             for (var i = 0; i < recent.length; i++) ...[
-              _IceNotificationRow(
+              _RecentNotificationRow(
                 notification: recent[i],
                 onTap: onOpenFeed,
               ),
               if (i < recent.length - 1)
-                Divider(
-                  color: AppTheme.iceText.withValues(alpha: 0.08),
+                const Divider(
+                  color: AppTheme.border,
                   height: 12,
                 ),
             ],
@@ -1352,11 +1428,11 @@ class _RecentNotificationsIceCard extends StatelessWidget {
   }
 }
 
-class _IceNotificationRow extends StatelessWidget {
+class _RecentNotificationRow extends StatelessWidget {
   final SyncedNotification notification;
   final VoidCallback onTap;
 
-  const _IceNotificationRow({
+  const _RecentNotificationRow({
     required this.notification,
     required this.onTap,
   });
@@ -1386,7 +1462,7 @@ class _IceNotificationRow extends StatelessWidget {
                               ? notification.appName
                               : notification.title,
                           style: const TextStyle(
-                            color: AppTheme.iceText,
+                            color: AppTheme.textPrimary,
                             fontSize: 13.5,
                             fontWeight: FontWeight.w700,
                           ),
@@ -1398,7 +1474,7 @@ class _IceNotificationRow extends StatelessWidget {
                       Text(
                         timeStr,
                         style: const TextStyle(
-                          color: AppTheme.iceSub,
+                          color: AppTheme.dim,
                           fontSize: 10.5,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1409,7 +1485,7 @@ class _IceNotificationRow extends StatelessWidget {
                   Text(
                     notification.content,
                     style: const TextStyle(
-                      color: AppTheme.iceSub,
+                      color: AppTheme.textSecondary,
                       fontSize: 12,
                     ),
                     maxLines: 1,

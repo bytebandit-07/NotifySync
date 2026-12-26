@@ -22,8 +22,10 @@ class TelemetryService {
             localNotifications ?? FlutterLocalNotificationsPlugin();
 
   static const String _alertChannelId = 'notifysync_smart_alerts';
+  static const int _findMyDeviceNotificationId = 9105;
   static const int _lowBatteryThreshold = 20;
   static const Duration _offlineAlertDuration = Duration(minutes: 15);
+  static const Duration _staleRingWindow = Duration(seconds: 45);
 
   final NativeDeviceBridge _bridge;
   final CryptoService _crypto;
@@ -35,6 +37,7 @@ class TelemetryService {
   bool _offlineAlerted = false;
   bool _alertChannelReady = false;
   DateTime? _lastHandledRefresh;
+  DateTime? _lastHandledRing;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _refreshSub;
 
   bool get _firebaseReady => Firebase.apps.isNotEmpty;
@@ -114,14 +117,14 @@ class TelemetryService {
         .listen((doc) async {
       final data = doc.data();
       if (data == null) return;
-      final ts = data['refreshRequestedAt'];
-      final requestedBy = data['refreshRequestedBy'] as String?;
       final myUid = _settings.getMyDeviceIdSync() ??
           (_firebaseReady ? _auth.currentUser?.uid : null);
-      if (requestedBy != null && myUid != null && requestedBy == myUid) {
-        return;
-      }
-      if (ts is Timestamp) {
+
+      final ts = data['refreshRequestedAt'];
+      final requestedBy = data['refreshRequestedBy'] as String?;
+      final isOwnRefresh =
+          requestedBy != null && myUid != null && requestedBy == myUid;
+      if (!isOwnRefresh && ts is Timestamp) {
         final requestedAt = ts.toDate();
         if (_lastHandledRefresh == null ||
             requestedAt.isAfter(_lastHandledRefresh!)) {
@@ -129,7 +132,34 @@ class TelemetryService {
           await uploadMyTelemetry();
         }
       }
+
+      // Handle Find My Device remote ring requests from peer.
+      final ringTs = data['ringRequestedAt'];
+      final ringBy = data['ringRequestedBy'] as String?;
+      final isOwnRing = ringBy != null && myUid != null && ringBy == myUid;
+      if (!isOwnRing && ringTs is Timestamp) {
+        final ringAt = ringTs.toDate();
+        final age = DateTime.now().difference(ringAt).abs();
+        final isNewRing =
+            _lastHandledRing == null || ringAt.isAfter(_lastHandledRing!);
+        if (isNewRing && age <= _staleRingWindow) {
+          _lastHandledRing = ringAt;
+          await _bridge.startFindMyDeviceRing();
+          await _postAlert(
+            id: _findMyDeviceNotificationId,
+            title: 'Find My Device',
+            body: 'Your paired phone is ringing this device',
+          );
+        }
+      }
     }, onError: (_) {});
+  }
+
+  Future<void> stopRinging() async {
+    await _bridge.stopFindMyDeviceRing();
+    try {
+      await _localNotifications.cancel(id: _findMyDeviceNotificationId);
+    } catch (_) {}
   }
 
   Future<void> evaluateSmartAlerts(PairedDeviceInfo peer) async {

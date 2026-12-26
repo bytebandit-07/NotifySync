@@ -125,7 +125,7 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
                         ),
                         Gap(2),
                         Text(
-                          'E2E ENCRYPTED FEED',
+                          'SYNCED ACTIVITY',
                           style: TextStyle(
                             color: AppTheme.blueBright,
                             fontSize: 10,

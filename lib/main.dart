@@ -95,15 +95,6 @@ class _SplashScreen extends StatelessWidget {
                     letterSpacing: -0.3,
                   ),
                 ),
-                const SizedBox(height: 6),
-                const Text(
-                  'End-to-end encrypted sync',
-                  style: TextStyle(
-                    color: AppTheme.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
                 const SizedBox(height: 24),
                 SizedBox(
                   width: 24,

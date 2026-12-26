@@ -120,6 +120,9 @@ void main() {
     expect(find.byType(AnimatedBatteryMeter), findsOneWidget);
     expect(find.text('Huawei Nova'), findsWidgets);
     expect(find.text('82%'), findsOneWidget);
+    expect(find.text('HomeWiFi'), findsOneWidget);
+    expect(find.text('Find Device'), findsOneWidget);
+    expect(find.text('SYNCED FEED PREVIEW'), findsNothing);
 
     // Navigate to Feed tab.
     await tester.tap(find.text('Feed'));
@@ -134,6 +137,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('HISTORY & AUTO-CLEANUP'), findsOneWidget);
     expect(find.text('Keep History For'), findsOneWidget);
+    // Scroll down to verify the universal Permissions & Background section.
+    await tester.scrollUntilVisible(
+      find.text('PERMISSIONS & BACKGROUND'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('PERMISSIONS & BACKGROUND'), findsOneWidget);
   });
 
   testWidgets('NotifySyncLogo renders bare and badge variants cleanly',

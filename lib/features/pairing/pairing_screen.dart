@@ -264,15 +264,14 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                         const Gap(2),
                         Text(
                           _selectedMode == 0
-                              ? 'E2E ENCRYPTED • HOST'
-                              : 'SCAN OR ENTER • JOIN',
+                              ? 'Sync notifications and status across your devices'
+                              : 'Scan a code or enter it below to connect',
                           style: TextStyle(
                             color: _selectedMode == 0
                                 ? AppTheme.green
                                 : AppTheme.cyan,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ],
@@ -299,7 +298,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                 controller: _deviceNameController,
                 textInputAction: TextInputAction.done,
                 decoration: const InputDecoration(
-                  hintText: 'e.g. Samsung S10 or Work Phone',
+                  hintText: 'e.g. Primary Phone or Work Phone',
                   prefixIcon: Icon(
                     Icons.smartphone_rounded,
                     color: AppTheme.blueBright,
@@ -350,7 +349,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               if (_selectedMode == 0) _buildHostCard() else _buildJoinCard(),
 
               const Gap(16),
-              // E2E Notice Bento Strip
+              // Privacy Notice Bento Strip
               BentoCard(
                 color: const Color(0xFF101A15),
                 borderColor: AppTheme.green.withValues(alpha: 0.32),
@@ -373,27 +372,13 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                     ),
                     const Gap(12),
                     const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'End-to-End Encrypted Pairing',
-                            style: TextStyle(
-                              color: AppTheme.green,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Gap(1),
-                          Text(
-                            'AES-256-GCM keys are exchanged directly between your phones.',
-                            style: TextStyle(
-                              color: AppTheme.textSecondary,
-                              fontSize: 11,
-                              height: 1.3,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        'Private connection between your paired devices.',
+                        style: TextStyle(
+                          color: AppTheme.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ],
@@ -452,7 +437,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                   CircularProgressIndicator(color: AppTheme.blueBright),
                   Gap(14),
                   Text(
-                    'Generating encrypted invite...',
+                    'Generating pairing code...',
                     style: TextStyle(color: AppTheme.textSecondary),
                   ),
                 ],
