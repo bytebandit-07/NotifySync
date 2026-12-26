@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:notify_sync/core/theme/app_theme.dart';
+import 'package:notify_sync/core/widgets/app_lock_gate.dart';
 import 'package:notify_sync/core/widgets/notify_sync_logo.dart';
 import 'package:notify_sync/features/dashboard/home_shell.dart';
 import 'package:notify_sync/features/pairing/pairing_screen.dart';
@@ -43,6 +44,9 @@ class NotifySyncApp extends ConsumerWidget {
       title: 'NotifySync',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
+      builder: (context, child) => AppLockGate(
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: pairSessionAsync.when(
         data: (session) =>
             session == null ? const PairingScreen() : const HomeShell(),

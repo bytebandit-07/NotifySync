@@ -18,6 +18,7 @@ import 'package:uuid/uuid.dart';
 
 const String _serviceChannelId = 'notifysync_foreground_service';
 const int _serviceNotificationId = 888;
+const String _smallIconName = 'ic_stat_notifysync';
 
 Future<void> initializeService() async {
   final service = FlutterBackgroundService();
@@ -33,7 +34,7 @@ Future<void> initializeService() async {
   try {
     await localNotifications.initialize(
       settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings(_smallIconName),
       ),
     );
     await localNotifications
@@ -95,7 +96,9 @@ void onStart(ServiceInstance service) async {
 
   AppSettingsState currentSettings = await settingsRepo.load();
   bool peerMutedMe = false;
+  String? subscribedPairId;
   final List<SyncedNotification> recentSent = <SyncedNotification>[];
+  final Set<String> pendingKeys = <String>{};
 
   StreamSubscription? notifSub;
   StreamSubscription? cloudSub;
@@ -103,54 +106,51 @@ void onStart(ServiceInstance service) async {
   Timer? heartbeatTimer;
   Timer? cleanupTimer;
 
-  // Receive live settings updates from the UI isolate so changes apply instantly.
-  service.on('settingsUpdated').listen((event) async {
-    if (event == null) return;
-    try {
-      final previousName = currentSettings.deviceName;
-      currentSettings =
-          AppSettingsState.fromMap(Map<String, dynamic>.from(event));
-      await settingsRepo.save(currentSettings);
-      if (currentSettings.deviceName != previousName) {
-        unawaited(telemetryService.uploadMyTelemetry());
-      }
-    } catch (_) {}
-  });
+  // Watch PEER's remoteMuted flag and incoming notifications for the active pairId.
+  // Cancels previous listeners whenever pairId changes or becomes null.
+  void syncPairListeners({String? pairIdOverride}) {
+    if (Firebase.apps.isEmpty) return;
+    final pairId = pairIdOverride ?? settingsRepo.getPairIdSync();
+    if (pairId == subscribedPairId &&
+        (cloudSub != null || peerMuteSub != null || pairId == null)) {
+      return;
+    }
 
-  // Watch PEER's remoteMuted flag in Firestore (only pause outgoing when peer muted us).
-  void attachPeerMuteListener() {
-    if (peerMuteSub != null || Firebase.apps.isEmpty) return;
-    final pairId = settingsRepo.getPairIdSync();
+    cloudSub?.cancel();
+    cloudSub = null;
+    peerMuteSub?.cancel();
+    peerMuteSub = null;
+    peerMutedMe = false;
+    subscribedPairId = pairId;
+
+    if (pairId == null || pairId.isEmpty) {
+      telemetryService.listenForRefreshCommands(pairIdOverride: null);
+      return;
+    }
+
     final myUid = settingsRepo.getMyDeviceIdSync() ??
         FirebaseAuth.instance.currentUser?.uid;
-    if (pairId == null || myUid == null) return;
-
-    peerMuteSub = FirebaseFirestore.instance
-        .collection('pairs')
-        .doc(pairId)
-        .collection('devices')
-        .snapshots()
-        .listen(
-      (snapshot) {
-        bool muted = false;
-        for (final doc in snapshot.docs) {
-          if (doc.id == myUid) continue;
-          if (doc.data()['remoteMuted'] == true) {
-            muted = true;
-            break;
+    if (myUid != null) {
+      peerMuteSub = FirebaseFirestore.instance
+          .collection('pairs')
+          .doc(pairId)
+          .collection('devices')
+          .snapshots()
+          .listen(
+        (snapshot) {
+          bool muted = false;
+          for (final doc in snapshot.docs) {
+            if (doc.id == myUid) continue;
+            if (doc.data()['remoteMuted'] == true) {
+              muted = true;
+              break;
+            }
           }
-        }
-        peerMutedMe = muted;
-      },
-      onError: (_) {},
-    );
-  }
-
-  // Listen for notifications from paired peer (and own sent items for cross-isolate consistency).
-  void attachCloudListener() {
-    if (cloudSub != null || Firebase.apps.isEmpty) return;
-    final pairId = settingsRepo.getPairIdSync();
-    if (pairId == null) return;
+          peerMutedMe = muted;
+        },
+        onError: (_) {},
+      );
+    }
 
     cloudSub = FirebaseFirestore.instance
         .collection('pairs')
@@ -181,18 +181,48 @@ void onStart(ServiceInstance service) async {
       },
       onError: (_) {},
     );
+
+    telemetryService.listenForRefreshCommands(pairIdOverride: pairId);
   }
 
-  attachPeerMuteListener();
-  attachCloudListener();
-  telemetryService.listenForRefreshCommands();
+  // Receive live settings updates from the UI isolate so changes apply instantly.
+  service.on('settingsUpdated').listen((event) async {
+    if (event == null) return;
+    try {
+      final previousName = currentSettings.deviceName;
+      currentSettings =
+          AppSettingsState.fromMap(Map<String, dynamic>.from(event));
+      await settingsRepo.save(currentSettings);
+      if (currentSettings.deviceName != previousName) {
+        unawaited(telemetryService.uploadMyTelemetry());
+      }
+    } catch (_) {}
+  });
+
+  // Reset cloud listeners immediately when UI pairs or unpairs.
+  service.on('pairChanged').listen((event) {
+    final nextPairId = event?['pairId'] as String?;
+    recentSent.clear();
+    syncPairListeners(pairIdOverride: nextPairId);
+    if (nextPairId != null && nextPairId.isNotEmpty) {
+      unawaited(telemetryService.uploadMyTelemetry());
+    }
+  });
+
+  // Clear local Hive history in background isolate when UI clears history so
+  // deleted items are never resurrected.
+  service.on('historyCleared').listen((_) async {
+    recentSent.clear();
+    await syncEngine.clearLocalHistoryOnly();
+  });
+
+  syncPairListeners();
   unawaited(telemetryService.uploadMyTelemetry());
 
   // Periodic telemetry heartbeat (every 5 minutes).
   heartbeatTimer = Timer.periodic(const Duration(minutes: 5), (_) {
     unawaited(telemetryService.uploadMyTelemetry());
-    attachPeerMuteListener();
-    attachCloudListener();
+    syncPairListeners();
   });
 
   // Periodic retention cleanup (every 1 hour).
@@ -222,6 +252,10 @@ void onStart(ServiceInstance service) async {
       );
       if (!shouldSend) return;
 
+      // Guard against concurrent duplicate events arriving while getAppName() awaits.
+      final dedupKey = '$pkg\u0000$title\u0000$content';
+      if (pendingKeys.contains(dedupKey)) return;
+
       if (NotificationFilterHelper.isRecentDuplicate(
         packageName: pkg,
         title: title,
@@ -231,36 +265,40 @@ void onStart(ServiceInstance service) async {
         return;
       }
 
-      final myUid = settingsRepo.getMyDeviceIdSync() ??
-          (Firebase.apps.isNotEmpty
-              ? FirebaseAuth.instance.currentUser?.uid
-              : null) ??
-          'local';
-      final friendlyAppName = await bridge.getAppName(pkg);
-
-      final outgoing = SyncedNotification(
-        id: uuid.v4(),
-        senderDeviceId: myUid,
-        senderDeviceName: currentSettings.deviceName,
-        packageName: pkg,
-        appName: friendlyAppName,
-        title: title,
-        content: content,
-        timestamp: DateTime.now(),
-        isIncoming: false,
-      );
-
-      recentSent.insert(0, outgoing);
-      if (recentSent.length > 30) {
-        recentSent.removeLast();
-      }
-
+      pendingKeys.add(dedupKey);
       try {
+        final myUid = settingsRepo.getMyDeviceIdSync() ??
+            (Firebase.apps.isNotEmpty
+                ? FirebaseAuth.instance.currentUser?.uid
+                : null) ??
+            'local';
+        final friendlyAppName = await bridge.getAppName(pkg);
+
+        final outgoing = SyncedNotification(
+          id: uuid.v4(),
+          senderDeviceId: myUid,
+          senderDeviceName: currentSettings.deviceName,
+          packageName: pkg,
+          appName: friendlyAppName,
+          title: title,
+          content: content,
+          timestamp: DateTime.now(),
+          isIncoming: false,
+        );
+
+        recentSent.insert(0, outgoing);
+        if (recentSent.length > 30) {
+          recentSent.removeLast();
+        }
+
         await syncEngine.recordLocalOutgoing(outgoing);
         service.invoke('notificationSynced', outgoing.toMap());
         service.invoke('update');
         await syncEngine.uploadOutgoingNotification(outgoing);
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        pendingKeys.remove(dedupKey);
+      }
     },
     onError: (_) {},
   );

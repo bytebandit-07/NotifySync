@@ -69,11 +69,11 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   }
 
   Future<void> _generateInvite() async {
+    if (_isJoining || _isGeneratingInvite) return;
     setState(() {
       _isGeneratingInvite = true;
       _hostError = null;
     });
-    _countdownTimer?.cancel();
 
     try {
       await _persistDeviceName();
@@ -149,7 +149,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   }
 
   Future<void> _onBarcodeDetected(BarcodeCapture capture) async {
-    if (_isJoining) return;
+    if (_isJoining || _isGeneratingInvite) return;
     final raw = capture.barcodes.isNotEmpty
         ? capture.barcodes.first.rawValue?.trim()
         : null;
@@ -179,6 +179,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   }
 
   Future<void> _joinByManualCode() async {
+    if (_isJoining || _isGeneratingInvite) return;
     final code = _manualCodeController.text.trim();
     if (code.length < 4) {
       setState(
@@ -326,6 +327,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                         selected: _selectedMode == 0,
                         accent: AppTheme.blue,
                         onTap: () {
+                          if (_isJoining || _isGeneratingInvite) return;
                           if (_cameraEnabled) _disableCameraScanner();
                           setState(() => _selectedMode = 0);
                         },
@@ -338,7 +340,10 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                         icon: Icons.qr_code_scanner_rounded,
                         selected: _selectedMode == 1,
                         accent: AppTheme.cyan,
-                        onTap: () => setState(() => _selectedMode = 1),
+                        onTap: () {
+                          if (_isJoining || _isGeneratingInvite) return;
+                          setState(() => _selectedMode = 1);
+                        },
                       ),
                     ),
                   ],

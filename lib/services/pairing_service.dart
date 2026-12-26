@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:notify_sync/models/pair_models.dart';
 import 'package:notify_sync/services/crypto_service.dart';
 import 'package:notify_sync/services/settings_repository.dart';
@@ -65,13 +66,25 @@ class PairingService {
     return '${chars.sublist(0, 4).join()}-${chars.sublist(4).join()}';
   }
 
+  String _normalizeCode(String code) {
+    return code.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+  }
+
+  void _notifyBackgroundPairChanged(String? pairId) {
+    try {
+      FlutterBackgroundService().invoke('pairChanged', {'pairId': pairId});
+    } catch (_) {
+      // Safe fallback in headless or widget-test environments.
+    }
+  }
+
   Future<PairingInvite> createPairingInvite({
     required String deviceName,
   }) async {
     final uid = await ensureSignedIn();
     final pairId = _uuid.v4();
     final manualCode = _generateManualCode();
-    final normalizedCode = manualCode.replaceAll('-', '').toUpperCase();
+    final normalizedCode = _normalizeCode(manualCode);
     final roomKey = await _crypto.generateRoomKeyBase64();
     final salt = _crypto.generateSaltBase64();
     final wrappedKey = await _crypto.wrapKeyWithManualCode(
@@ -141,6 +154,7 @@ class PairingService {
   }
 
   void _watchForPeerJoin(String pairId) {
+    if (!_firebaseReady) return;
     _hostWaitSub?.cancel();
     _hostWaitSub = _db
         .collection('pairs')
@@ -155,6 +169,7 @@ class PairingService {
           await _hostWaitSub?.cancel();
           _hostWaitSub = null;
           await _settings.setPairCompleted(true);
+          _notifyBackgroundPairChanged(pairId);
           _emitCurrentSession();
         }
       },
@@ -172,10 +187,15 @@ class PairingService {
     }
     final pairId = decoded['pairId'] as String?;
     final roomKey = decoded['key'] as String?;
+    final rawCode = decoded['code'] as String?;
     final expMs = (decoded['exp'] as num?)?.toInt();
 
     if (pairId == null || pairId.isEmpty || roomKey == null || roomKey.isEmpty) {
       throw const FormatException('QR code is missing pairing credentials.');
+    }
+    final inviteCode = rawCode != null ? _normalizeCode(rawCode) : '';
+    if (inviteCode.isEmpty) {
+      throw const FormatException('QR code is missing pairing invite code.');
     }
     if (expMs != null && DateTime.now().millisecondsSinceEpoch > expMs) {
       throw StateError('This pairing QR code has expired.');
@@ -185,6 +205,7 @@ class PairingService {
       pairId: pairId,
       roomKey: roomKey,
       deviceName: deviceName,
+      inviteCode: inviteCode,
     );
   }
 
@@ -193,10 +214,7 @@ class PairingService {
     required String deviceName,
   }) async {
     final uid = await ensureSignedIn();
-    final normalized = manualCode
-        .trim()
-        .toUpperCase()
-        .replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    final normalized = _normalizeCode(manualCode);
     if (normalized.length < 6) {
       throw const FormatException('Please enter a valid pairing code.');
     }
@@ -228,26 +246,20 @@ class PairingService {
       normalized,
     );
 
-    final session = await _completeJoin(
+    return _completeJoin(
       pairId: pairId,
       roomKey: roomKey,
       deviceName: deviceName,
+      inviteCode: normalized,
       overrideUid: uid,
     );
-
-    await inviteDoc.reference.update({
-      'consumed': true,
-      'consumedBy': uid,
-      'consumedAt': FieldValue.serverTimestamp(),
-    });
-
-    return session;
   }
 
   Future<PairSession> _completeJoin({
     required String pairId,
     required String roomKey,
     required String deviceName,
+    required String inviteCode,
     String? overrideUid,
   }) async {
     final uid = overrideUid ?? await ensureSignedIn();
@@ -256,10 +268,23 @@ class PairingService {
     final now = DateTime.now();
 
     final pairRef = _db.collection('pairs').doc(pairId);
-    await pairRef.update({
-      'memberIds': FieldValue.arrayUnion([uid]),
-    });
+    final inviteRef = _db.collection('pairing_invites').doc(inviteCode);
 
+    // Atomic batch proves possession of the valid unconsumed invite code
+    // while joining the pair and marking the invite consumed in one transaction.
+    final batch = _db.batch();
+    batch.update(pairRef, {
+      'memberIds': FieldValue.arrayUnion([uid]),
+      'joinInviteCode': inviteCode,
+    });
+    batch.update(inviteRef, {
+      'consumed': true,
+      'consumedBy': uid,
+      'consumedAt': FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+
+    // Now that caller is a pair member, create their device profile document.
     await pairRef.collection('devices').doc(uid).set({
       'deviceId': uid,
       'deviceName': safeName,
@@ -282,6 +307,8 @@ class PairingService {
     );
     await _settings.setRoomKeyCache(roomKey);
     await _settings.setDeviceName(safeName);
+
+    _notifyBackgroundPairChanged(pairId);
 
     final session = PairSession(
       pairId: pairId,
@@ -313,6 +340,7 @@ class PairingService {
 
     await _crypto.deleteRoomKey();
     await _settings.clearPairMetadata();
+    _notifyBackgroundPairChanged(null);
     _sessionController.add(null);
   }
 
@@ -320,7 +348,7 @@ class PairingService {
     final pairId = _settings.getPairIdSync();
     final myUid = _settings.getMyDeviceIdSync();
     final settings = _settings.loadSync();
-    if (pairId == null || myUid == null) {
+    if (pairId == null || myUid == null || !_settings.isPairCompletedSync()) {
       _sessionController.add(null);
       return;
     }
@@ -347,6 +375,10 @@ class PairingService {
         pairedAt: _settings.getPairedAtSync() ?? DateTime.now(),
       );
     } else {
+      // Resume waiting for peer join if host restarted before Phone 2 scanned.
+      if (pairId != null && myUid != null && !_settings.isPairCompletedSync()) {
+        _watchForPeerJoin(pairId);
+      }
       yield null;
     }
 

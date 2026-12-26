@@ -146,13 +146,17 @@ class SyncEngine {
 
   static const String notificationsBoxName = 'notifications';
   static const String _logsKey = 'items';
-  static const String _popupChannelId = 'notifysync_incoming_popups';
+  static const String _popupSoundChannelId = 'notifysync_incoming_sound_v2';
+  static const String _popupSilentChannelId = 'notifysync_incoming_silent_v2';
+  static const String _smallIconName = 'ic_stat_notifysync';
 
   final CryptoService _crypto;
   final SettingsRepository _settings;
   final FlutterLocalNotificationsPlugin _localNotifications;
 
-  bool _popupChannelReady = false;
+  bool _popupChannelsReady = false;
+  String? _subscribedPairId;
+  Future<void> _historyQueue = Future<void>.value();
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _cloudSub;
   StreamSubscription<Map<String, dynamic>?>? _bgNotifSub;
   final StreamController<List<SyncedNotification>> _feedController =
@@ -162,6 +166,21 @@ class SyncEngine {
   FirebaseFirestore get _db => FirebaseFirestore.instance;
   FirebaseAuth get _auth => FirebaseAuth.instance;
 
+  /// Serializes all Hive read-modify-write operations so overlapping stream
+  /// callbacks never overwrite each other.
+  Future<T> _runSerialized<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _historyQueue = _historyQueue.then((_) async {
+      try {
+        final result = await action();
+        if (!completer.isCompleted) completer.complete(result);
+      } catch (error, stackTrace) {
+        if (!completer.isCompleted) completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
+  }
+
   Future<Box<dynamic>> _openBox() async {
     if (Hive.isBoxOpen(notificationsBoxName)) {
       return Hive.box<dynamic>(notificationsBoxName);
@@ -169,24 +188,35 @@ class SyncEngine {
     return Hive.openBox<dynamic>(notificationsBoxName);
   }
 
-  Future<void> _ensurePopupChannel() async {
-    if (_popupChannelReady) return;
+  Future<void> _ensurePopupChannels() async {
+    if (_popupChannelsReady) return;
     const initSettings = InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      android: AndroidInitializationSettings(_smallIconName),
     );
     try {
       await _localNotifications.initialize(settings: initSettings);
-      const channel = AndroidNotificationChannel(
-        _popupChannelId,
-        'Mirrored Notifications',
-        description: 'Notifications mirrored from your paired device',
-        importance: Importance.high,
-      );
-      await _localNotifications
+      final androidPlugin = _localNotifications
           .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
-          ?.createNotificationChannel(channel);
-      _popupChannelReady = true;
+              AndroidFlutterLocalNotificationsPlugin>();
+      await androidPlugin?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _popupSoundChannelId,
+          'Mirrored Notifications (Sound)',
+          description: 'Mirrored notifications with sound enabled',
+          importance: Importance.high,
+          playSound: true,
+        ),
+      );
+      await androidPlugin?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _popupSilentChannelId,
+          'Mirrored Notifications (Silent)',
+          description: 'Mirrored notifications delivered silently',
+          importance: Importance.high,
+          playSound: false,
+        ),
+      );
+      _popupChannelsReady = true;
     } catch (_) {
       // Safe fallback in headless/unit-test environments.
     }
@@ -210,21 +240,31 @@ class SyncEngine {
     _feedController.add(List<SyncedNotification>.unmodifiable(items));
   }
 
-  Future<void> mergeIntoLocalHistory(SyncedNotification notification) async {
-    final items = List<SyncedNotification>.from(await loadLocalHistory());
-    if (items.any((e) => e.id == notification.id)) return;
-    items.insert(0, notification);
-    items.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-    final settings = await _settings.load();
-    final pruned = NotificationFilterHelper.applyRetentionPolicy(
-      items,
-      settings.retentionPolicy,
-    );
-    await _saveLocalHistory(pruned);
+  Future<void> mergeSyncedNotification(SyncedNotification notification) {
+    return _runSerialized(() async {
+      final items = List<SyncedNotification>.from(await loadLocalHistory());
+      if (items.any((e) => e.id == notification.id)) return;
+      items.insert(0, notification);
+      items.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      final settings = await _settings.load();
+      final pruned = NotificationFilterHelper.applyRetentionPolicy(
+        items,
+        settings.retentionPolicy,
+      );
+      await _saveLocalHistory(pruned);
+    });
   }
 
-  Future<void> recordLocalOutgoing(SyncedNotification notification) async {
-    await mergeIntoLocalHistory(notification);
+  Future<void> mergeIntoLocalHistory(SyncedNotification notification) {
+    return mergeSyncedNotification(notification);
+  }
+
+  Future<void> recordLocalOutgoing(SyncedNotification notification) {
+    return mergeSyncedNotification(notification);
+  }
+
+  Future<void> clearLocalHistoryOnly() {
+    return _runSerialized(() => _saveLocalHistory(const []));
   }
 
   Future<void> uploadOutgoingNotification(SyncedNotification notification) async {
@@ -290,16 +330,23 @@ class SyncEngine {
       return null;
     }
 
-    final current = List<SyncedNotification>.from(await loadLocalHistory());
-    if (current.any((item) => item.id == decodedNotification.id)) return null;
+    final added = await _runSerialized(() async {
+      final current = List<SyncedNotification>.from(await loadLocalHistory());
+      if (current.any((item) => item.id == decodedNotification.id)) {
+        return false;
+      }
 
-    current.insert(0, decodedNotification);
-    current.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-    final pruned = NotificationFilterHelper.applyRetentionPolicy(
-      current,
-      settings.retentionPolicy,
-    );
-    await _saveLocalHistory(pruned);
+      current.insert(0, decodedNotification);
+      current.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      final pruned = NotificationFilterHelper.applyRetentionPolicy(
+        current,
+        settings.retentionPolicy,
+      );
+      await _saveLocalHistory(pruned);
+      return true;
+    });
+
+    if (!added) return null;
 
     // Never show a popup for our own sent items, or when popups are off / peer is muted.
     if (!isOwnSent &&
@@ -316,7 +363,7 @@ class SyncEngine {
     SyncedNotification notification,
     AppSettingsState settings,
   ) async {
-    await _ensurePopupChannel();
+    await _ensurePopupChannels();
     final title = '[${notification.senderDeviceName}] ${notification.appName}';
     final body = settings.hideContentOnLockscreen
         ? 'New notification'
@@ -324,13 +371,20 @@ class SyncEngine {
             ? '${notification.title}: ${notification.content}'
             : notification.content);
 
+    final useSound = settings.popupSoundEnabled;
+    final channelId = useSound ? _popupSoundChannelId : _popupSilentChannelId;
+    final channelName = useSound
+        ? 'Mirrored Notifications (Sound)'
+        : 'Mirrored Notifications (Silent)';
+
     final androidDetails = AndroidNotificationDetails(
-      _popupChannelId,
-      'Mirrored Notifications',
+      channelId,
+      channelName,
       channelDescription: 'Notifications mirrored from your paired device',
+      icon: _smallIconName,
       importance: Importance.high,
       priority: Priority.high,
-      playSound: settings.popupSoundEnabled,
+      playSound: useSound,
       visibility: settings.hideContentOnLockscreen
           ? NotificationVisibility.private
           : NotificationVisibility.public,
@@ -357,7 +411,7 @@ class SyncEngine {
 
   Stream<List<SyncedNotification>> watchNotifications() async* {
     _startBackgroundBridgeListener();
-    _startCloudListenerIfPossible();
+    _syncCloudSubscription();
     yield await loadLocalHistory();
 
     yield* _feedController.stream;
@@ -372,7 +426,7 @@ class SyncEngine {
           try {
             final notif =
                 SyncedNotification.fromMap(Map<String, dynamic>.from(event));
-            await mergeIntoLocalHistory(notif);
+            await mergeSyncedNotification(notif);
           } catch (_) {}
         },
         onError: (_) {},
@@ -382,10 +436,18 @@ class SyncEngine {
     }
   }
 
-  void _startCloudListenerIfPossible() {
-    if (_cloudSub != null || !_firebaseReady) return;
-    final pairId = _settings.getPairIdSync();
-    if (pairId == null) return;
+  void _syncCloudSubscription({String? pairIdOverride}) {
+    if (!_firebaseReady) return;
+    final pairId = pairIdOverride ?? _settings.getPairIdSync();
+    if (pairId == _subscribedPairId && (_cloudSub != null || pairId == null)) {
+      return;
+    }
+
+    _cloudSub?.cancel();
+    _cloudSub = null;
+    _subscribedPairId = pairId;
+
+    if (pairId == null || pairId.isEmpty) return;
 
     _cloudSub = _db
         .collection('pairs')
@@ -417,14 +479,16 @@ class SyncEngine {
 
   Future<void> runRetentionCleanup() async {
     final settings = await _settings.load();
-    final current = await loadLocalHistory();
-    final pruned = NotificationFilterHelper.applyRetentionPolicy(
-      current,
-      settings.retentionPolicy,
-    );
-    if (pruned.length != current.length) {
-      await _saveLocalHistory(pruned);
-    }
+    await _runSerialized(() async {
+      final current = await loadLocalHistory();
+      final pruned = NotificationFilterHelper.applyRetentionPolicy(
+        current,
+        settings.retentionPolicy,
+      );
+      if (pruned.length != current.length) {
+        await _saveLocalHistory(pruned);
+      }
+    });
 
     final duration = settings.retentionPolicy.duration;
     final pairId = _settings.getPairIdSync() ?? await _settings.getPairId();
@@ -432,46 +496,56 @@ class SyncEngine {
 
     try {
       final cutoff = Timestamp.fromDate(DateTime.now().subtract(duration));
-      final oldDocs = await _db
-          .collection('pairs')
-          .doc(pairId)
-          .collection('notifications')
-          .where('createdAt', isLessThan: cutoff)
-          .limit(100)
-          .get();
-      if (oldDocs.docs.isEmpty) return;
-      final batch = _db.batch();
-      for (final doc in oldDocs.docs) {
-        batch.delete(doc.reference);
+      while (true) {
+        final oldDocs = await _db
+            .collection('pairs')
+            .doc(pairId)
+            .collection('notifications')
+            .where('createdAt', isLessThan: cutoff)
+            .limit(200)
+            .get();
+        if (oldDocs.docs.isEmpty) break;
+        final batch = _db.batch();
+        for (final doc in oldDocs.docs) {
+          batch.delete(doc.reference);
+        }
+        await batch.commit();
+        if (oldDocs.docs.length < 200) break;
       }
-      await batch.commit();
     } catch (_) {
-      // Non-fatal cleanup failure.
+      // Non-fatal background cleanup failure.
     }
   }
 
   Future<void> clearHistory({bool clearCloud = true}) async {
-    await _saveLocalHistory(const []);
+    await clearLocalHistoryOnly();
+    try {
+      FlutterBackgroundService().invoke('historyCleared');
+    } catch (_) {
+      // Safe fallback in widget tests or headless isolate.
+    }
+
     if (!clearCloud) return;
 
     final pairId = _settings.getPairIdSync() ?? await _settings.getPairId();
     if (!_firebaseReady || pairId == null) return;
 
-    try {
+    // Loop paginated batch deletes until the cloud collection is completely cleared.
+    // Cloud errors intentionally propagate so the UI reports failures accurately.
+    while (true) {
       final snap = await _db
           .collection('pairs')
           .doc(pairId)
           .collection('notifications')
           .limit(200)
           .get();
-      if (snap.docs.isEmpty) return;
+      if (snap.docs.isEmpty) break;
       final batch = _db.batch();
       for (final doc in snap.docs) {
         batch.delete(doc.reference);
       }
       await batch.commit();
-    } catch (_) {
-      // Best-effort cloud cleanup.
+      if (snap.docs.length < 200) break;
     }
   }
 
@@ -482,7 +556,7 @@ class SyncEngine {
       await service.startService();
     }
     _startBackgroundBridgeListener();
-    _startCloudListenerIfPossible();
+    _syncCloudSubscription();
   }
 
   Future<void> stopForegroundSync() async {
@@ -490,6 +564,7 @@ class SyncEngine {
     service.invoke('stopService');
     await _cloudSub?.cancel();
     _cloudSub = null;
+    _subscribedPairId = null;
   }
 
   Future<bool> isServiceRunning() async {
@@ -502,7 +577,10 @@ class SyncEngine {
 
   void dispose() {
     _cloudSub?.cancel();
+    _cloudSub = null;
+    _subscribedPairId = null;
     _bgNotifSub?.cancel();
+    _bgNotifSub = null;
     _feedController.close();
   }
 }

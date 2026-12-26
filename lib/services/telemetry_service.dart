@@ -22,6 +22,7 @@ class TelemetryService {
             localNotifications ?? FlutterLocalNotificationsPlugin();
 
   static const String _alertChannelId = 'notifysync_smart_alerts';
+  static const String _smallIconName = 'ic_stat_notifysync';
   static const int _findMyDeviceNotificationId = 9105;
   static const int _lowBatteryThreshold = 20;
   static const Duration _offlineAlertDuration = Duration(minutes: 15);
@@ -36,6 +37,7 @@ class TelemetryService {
   bool _fullChargeAlerted = false;
   bool _offlineAlerted = false;
   bool _alertChannelReady = false;
+  String? _subscribedPairId;
   DateTime? _lastHandledRefresh;
   DateTime? _lastHandledRing;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _refreshSub;
@@ -49,7 +51,7 @@ class TelemetryService {
     try {
       await _localNotifications.initialize(
         settings: const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: AndroidInitializationSettings(_smallIconName),
         ),
       );
       await _localNotifications
@@ -105,10 +107,20 @@ class TelemetryService {
         .set(updateData, SetOptions(merge: true));
   }
 
-  void listenForRefreshCommands() {
-    if (_refreshSub != null || !_firebaseReady) return;
-    final pairId = _settings.getPairIdSync();
-    if (pairId == null) return;
+  void listenForRefreshCommands({String? pairIdOverride}) {
+    if (!_firebaseReady) return;
+    final pairId = pairIdOverride ?? _settings.getPairIdSync();
+    if (pairId == _subscribedPairId && (_refreshSub != null || pairId == null)) {
+      return;
+    }
+
+    _refreshSub?.cancel();
+    _refreshSub = null;
+    _subscribedPairId = pairId;
+    _lastHandledRefresh = null;
+    _lastHandledRing = null;
+
+    if (pairId == null || pairId.isEmpty) return;
 
     _refreshSub = _db
         .collection('pairs')
@@ -233,6 +245,7 @@ class TelemetryService {
             _alertChannelId,
             'Device Health Alerts',
             channelDescription: 'Low battery, full charge, and offline alerts',
+            icon: _smallIconName,
             importance: Importance.high,
             priority: Priority.high,
           ),
@@ -244,5 +257,6 @@ class TelemetryService {
   void dispose() {
     _refreshSub?.cancel();
     _refreshSub = null;
+    _subscribedPairId = null;
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
 import 'package:notify_sync/core/theme/app_theme.dart';
@@ -208,19 +209,27 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       ),
     );
     if (choice == null || !mounted) return;
-    await ref
-        .read(syncEngineProvider)
-        .clearHistory(clearCloud: choice == 'cloud');
-    if (mounted) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            choice == 'cloud'
-                ? 'Local and cloud history cleared'
-                : 'Local history cleared',
+    try {
+      await ref
+          .read(syncEngineProvider)
+          .clearHistory(clearCloud: choice == 'cloud');
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              choice == 'cloud'
+                  ? 'Local and cloud history cleared'
+                  : 'Local history cleared',
+            ),
           ),
-        ),
-      );
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Could not clear history: $e')),
+        );
+      }
     }
   }
 
@@ -800,7 +809,46 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                       ),
                       onTap: () async {
                         final messenger = ScaffoldMessenger.of(context);
-                        await ref.read(appLockServiceProvider).clearPin();
+                        final lockEnabled =
+                            ref.read(appSettingsProvider).appLockEnabled;
+                        final lockService = ref.read(appLockServiceProvider);
+                        if (lockEnabled) {
+                          bool bioAvailable = false;
+                          try {
+                            bioAvailable =
+                                await lockService.isBiometricAvailable();
+                          } catch (_) {}
+                          if (!bioAvailable && mounted) {
+                            final confirmed = await showDialog<bool>(
+                              context: this.context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('Remove PIN & Disable Lock?'),
+                                content: const Text(
+                                  'No biometrics are available on this device. Removing your PIN will also disable App Lock.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: AppTheme.red,
+                                      foregroundColor: Colors.white,
+                                    ),
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: const Text('Remove & Disable'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirmed != true) return;
+                            await ref
+                                .read(appSettingsProvider.notifier)
+                                .setAppLockEnabled(false);
+                          }
+                        }
+                        await lockService.clearPin();
                         if (!mounted) return;
                         setState(() => _hasPin = false);
                         messenger.showSnackBar(
@@ -1046,8 +1094,8 @@ class _SetPinDialogState extends State<_SetPinDialog> {
   Future<void> _submit() async {
     final pin = _pinController.text.trim();
     final confirm = _confirmController.text.trim();
-    if (pin.length < 4) {
-      setState(() => _error = 'PIN must be at least 4 digits.');
+    if (!RegExp(r'^[0-9]{4,8}$').hasMatch(pin)) {
+      setState(() => _error = 'PIN must be 4-8 digits (numbers only).');
       return;
     }
     if (pin != confirm) {
@@ -1082,6 +1130,10 @@ class _SetPinDialogState extends State<_SetPinDialog> {
             controller: _pinController,
             obscureText: true,
             keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(8),
+            ],
             maxLength: 8,
             decoration: const InputDecoration(
               labelText: 'New PIN (4-8 digits)',
@@ -1093,6 +1145,10 @@ class _SetPinDialogState extends State<_SetPinDialog> {
             controller: _confirmController,
             obscureText: true,
             keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(8),
+            ],
             maxLength: 8,
             decoration: InputDecoration(
               labelText: 'Confirm PIN',

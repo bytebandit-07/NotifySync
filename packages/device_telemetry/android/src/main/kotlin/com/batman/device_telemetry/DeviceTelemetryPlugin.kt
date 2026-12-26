@@ -646,19 +646,18 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
 
             if (alarmUri != null) {
-                val player = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    setDataSource(applicationContext, alarmUri)
-                    isLooping = true
-                    prepare()
-                    start()
-                }
+                val player = MediaPlayer()
                 ringPlayer = player
+                player.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                player.setDataSource(applicationContext, alarmUri)
+                player.isLooping = true
+                player.prepare()
+                player.start()
             }
 
             // Gentle repeating vibration pattern (API 26+ safe)
@@ -696,14 +695,18 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         } catch (_: Throwable) {
         }
 
-        try {
-            ringPlayer?.apply {
-                if (isPlaying) stop()
-                release()
+        val playerToRelease = ringPlayer
+        ringPlayer = null
+        if (playerToRelease != null) {
+            try {
+                if (playerToRelease.isPlaying) playerToRelease.stop()
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    playerToRelease.release()
+                } catch (_: Throwable) {
+                }
             }
-        } catch (_: Throwable) {
-        } finally {
-            ringPlayer = null
         }
 
         try {

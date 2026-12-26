@@ -88,28 +88,33 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
     }
   }
 
-  bool _isPresetActive(_AppPreset preset, Set<String> allowedSet) {
+  List<String> _targetPackagesFor(_AppPreset preset) {
     final installedMatches = _apps
         .map((a) => a.packageName)
         .where((pkg) => preset.packages.contains(pkg))
         .toList();
-    final target =
-        installedMatches.isNotEmpty ? installedMatches : preset.packages;
-    return target.any(allowedSet.contains);
+    return installedMatches.isNotEmpty ? installedMatches : preset.packages;
+  }
+
+  bool _isPresetEffectivelySelected(
+    _AppPreset preset,
+    Set<String> allowedSet,
+    bool allowAllApps,
+  ) {
+    if (allowAllApps) return false;
+    final target = _targetPackagesFor(preset);
+    return target.every(allowedSet.contains);
   }
 
   Future<void> _togglePreset(_AppPreset preset) async {
     final settings = ref.read(appSettingsProvider);
     final controller = ref.read(appSettingsProvider.notifier);
     final next = settings.allowedPackages.toSet();
-    final installedMatches = _apps
-        .map((a) => a.packageName)
-        .where((pkg) => preset.packages.contains(pkg))
-        .toList();
-    final target =
-        installedMatches.isNotEmpty ? installedMatches : preset.packages;
+    final target = _targetPackagesFor(preset);
+    final effectivelySelected =
+        _isPresetEffectivelySelected(preset, next, settings.allowAllApps);
 
-    if (target.any(next.contains)) {
+    if (effectivelySelected) {
       next.removeAll(target);
     } else {
       next.addAll(target);
@@ -228,8 +233,11 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
               separatorBuilder: (_, _) => const Gap(8),
               itemBuilder: (context, index) {
                 final preset = _presets[index];
-                final active = !settings.allowAllApps &&
-                    _isPresetActive(preset, allowedSet);
+                final active = _isPresetEffectivelySelected(
+                  preset,
+                  allowedSet,
+                  settings.allowAllApps,
+                );
                 return Material(
                   color: Colors.transparent,
                   child: InkWell(

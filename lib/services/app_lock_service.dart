@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -11,11 +12,13 @@ class AppLockService {
   })  : _localAuth = localAuth ?? LocalAuthentication(),
         _secureStorage = secureStorage ?? const FlutterSecureStorage();
 
-  static const String _pinHashKey = 'notifysync_app_lock_pin_hash';
-  static const String _pinSaltKey = 'notifysync_app_lock_pin_salt';
+  static const String _pinRecordKey = 'app_lock_pin_record_v2';
+  static const String _legacyPinHashKey = 'notifysync_app_lock_pin_hash';
+  static const String _legacyPinSaltKey = 'notifysync_app_lock_pin_salt';
 
   final LocalAuthentication _localAuth;
   final FlutterSecureStorage _secureStorage;
+  final Random _random = Random.secure();
 
   Future<bool> isBiometricAvailable() async {
     try {
@@ -49,28 +52,64 @@ class AppLockService {
       await clearPin();
       return;
     }
-    final salt = DateTime.now().microsecondsSinceEpoch.toString();
+    final saltBytes = List<int>.generate(16, (_) => _random.nextInt(256));
+    final salt = base64Encode(saltBytes);
     final hash = await _hashPin(trimmed, salt);
-    await _secureStorage.write(key: _pinSaltKey, value: salt);
-    await _secureStorage.write(key: _pinHashKey, value: hash);
+    final record = jsonEncode({'salt': salt, 'hash': hash});
+    await _secureStorage.write(key: _pinRecordKey, value: record);
+    // Clean up legacy split keys if present.
+    await _secureStorage.delete(key: _legacyPinSaltKey);
+    await _secureStorage.delete(key: _legacyPinHashKey);
+  }
+
+  Future<Map<String, String>?> _readPinRecord() async {
+    final raw = await _secureStorage.read(key: _pinRecordKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final salt = decoded['salt'] as String?;
+          final hash = decoded['hash'] as String?;
+          if (salt != null &&
+              salt.isNotEmpty &&
+              hash != null &&
+              hash.isNotEmpty) {
+            return {'salt': salt, 'hash': hash};
+          }
+        }
+      } catch (_) {
+        return null;
+      }
+    }
+
+    // Backwards-compatible fallback for legacy split keys.
+    final legacyHash = await _secureStorage.read(key: _legacyPinHashKey);
+    final legacySalt = await _secureStorage.read(key: _legacyPinSaltKey);
+    if (legacyHash != null &&
+        legacyHash.isNotEmpty &&
+        legacySalt != null &&
+        legacySalt.isNotEmpty) {
+      return {'salt': legacySalt, 'hash': legacyHash};
+    }
+    return null;
   }
 
   Future<bool> verifyPin(String pin) async {
-    final storedHash = await _secureStorage.read(key: _pinHashKey);
-    final storedSalt = await _secureStorage.read(key: _pinSaltKey);
-    if (storedHash == null || storedSalt == null) return false;
-    final candidate = await _hashPin(pin.trim(), storedSalt);
-    return candidate == storedHash;
+    final record = await _readPinRecord();
+    if (record == null) return false;
+    final candidate = await _hashPin(pin.trim(), record['salt']!);
+    return candidate == record['hash']!;
   }
 
   Future<bool> hasPin() async {
-    final storedHash = await _secureStorage.read(key: _pinHashKey);
-    return storedHash != null && storedHash.isNotEmpty;
+    final record = await _readPinRecord();
+    return record != null;
   }
 
   Future<void> clearPin() async {
-    await _secureStorage.delete(key: _pinHashKey);
-    await _secureStorage.delete(key: _pinSaltKey);
+    await _secureStorage.delete(key: _pinRecordKey);
+    await _secureStorage.delete(key: _legacyPinSaltKey);
+    await _secureStorage.delete(key: _legacyPinHashKey);
   }
 
   Future<String> _hashPin(String pin, String salt) async {

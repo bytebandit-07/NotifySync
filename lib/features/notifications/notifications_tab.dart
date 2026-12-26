@@ -366,37 +366,46 @@ class _NotificationCard extends StatelessWidget {
                       ),
                     ),
                     const Gap(6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: badgeColor.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            item.isIncoming
-                                ? Icons.call_received_rounded
-                                : Icons.call_made_rounded,
-                            size: 11,
-                            color: badgeColor,
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 110),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
                           ),
-                          const Gap(3),
-                          Text(
-                            item.senderDeviceName.isEmpty
-                                ? (item.isIncoming ? 'Peer' : 'This Phone')
-                                : item.senderDeviceName,
-                            style: TextStyle(
-                              color: badgeColor,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
+                          decoration: BoxDecoration(
+                            color: badgeColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
                           ),
-                        ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                item.isIncoming
+                                    ? Icons.call_received_rounded
+                                    : Icons.call_made_rounded,
+                                size: 11,
+                                color: badgeColor,
+                              ),
+                              const Gap(3),
+                              Flexible(
+                                child: Text(
+                                  item.senderDeviceName.isEmpty
+                                      ? (item.isIncoming ? 'Peer' : 'This Phone')
+                                      : item.senderDeviceName,
+                                  style: TextStyle(
+                                    color: badgeColor,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     const Spacer(),
