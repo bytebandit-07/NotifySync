@@ -110,9 +110,9 @@ void main() {
       ),
     );
     await tester.pump();
-    // Complete cold-start KineticSplashScreen (1400ms).
+    // Complete cold-start KineticSplashScreen (2200ms).
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(milliseconds: 2300));
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.byType(HomeShell), findsOneWidget);
@@ -141,15 +141,15 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('HISTORY & AUTO-CLEANUP'), findsOneWidget);
-    expect(find.text('Keep History For'), findsOneWidget);
+    expect(find.text('Device & Sync'), findsOneWidget);
+    expect(find.text('Keep history for'), findsOneWidget);
     // Scroll down to verify the universal Permissions & Background section.
     await tester.scrollUntilVisible(
-      find.text('PERMISSIONS & BACKGROUND'),
+      find.text('Permissions & Background'),
       250,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('PERMISSIONS & BACKGROUND'), findsOneWidget);
+    expect(find.text('Permissions & Background'), findsOneWidget);
   });
 
   testWidgets('NotifySyncLogo renders bare and badge variants cleanly',
@@ -217,9 +217,9 @@ void main() {
     expect(find.text('NOTIFYSYNC'), findsOneWidget);
     expect(completed, isFalse);
 
-    // Advance past hold (560ms) + split + fade (1400ms total).
-    await tester.pump(const Duration(milliseconds: 900));
-    await tester.pump(const Duration(milliseconds: 700));
+    // Advance past hold (~950ms) + split (~900ms) + fade (~350ms) = 2200ms total.
+    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump(const Duration(milliseconds: 1400));
     expect(completed, isTrue);
     expect(tester.takeException(), isNull);
   });
@@ -242,9 +242,9 @@ void main() {
       ),
     );
     await tester.pump();
-    // Complete cold-start KineticSplashScreen (1400ms).
+    // Complete cold-start KineticSplashScreen (2200ms).
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(milliseconds: 2300));
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.byType(HomeShell), findsOneWidget);

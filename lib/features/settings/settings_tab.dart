@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -110,11 +112,11 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
               child: Text(
-                'Lock After',
+                'Lock after',
                 style: TextStyle(
                   color: bento.textPrimary,
                   fontSize: 18,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -151,11 +153,11 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
               child: Text(
-                'Auto-Cleanup Retention',
+                'Keep history for',
                 style: TextStyle(
                   color: bento.textPrimary,
                   fontSize: 18,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -183,7 +185,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
     final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Clear History'),
+        title: const Text('Clear history'),
         content: const Text(
           'Delete synced notification history from this device only, or from both this device and the cloud?',
         ),
@@ -263,13 +265,59 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
     await ref.read(appSettingsProvider.notifier).setAppLockEnabled(enable);
   }
 
+  Future<void> _removePin() async {
+    final bento = context.bento;
+    final messenger = ScaffoldMessenger.of(context);
+    final lockEnabled = ref.read(appSettingsProvider).appLockEnabled;
+    final lockService = ref.read(appLockServiceProvider);
+    if (lockEnabled) {
+      bool bioAvailable = false;
+      try {
+        bioAvailable = await lockService.isBiometricAvailable();
+      } catch (_) {}
+      if (!bioAvailable && mounted) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Remove PIN & disable lock?'),
+            content: const Text(
+              'No biometrics are available on this device. Removing your PIN will also turn off App Lock.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: bento.red,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Remove & Disable'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true) return;
+        await ref.read(appSettingsProvider.notifier).setAppLockEnabled(false);
+      }
+    }
+    await lockService.clearPin();
+    if (!mounted) return;
+    setState(() => _hasPin = false);
+    messenger.showSnackBar(
+      const SnackBar(content: Text('PIN removed')),
+    );
+  }
+
   Future<void> _confirmUnpair() async {
     final bento = context.bento;
     final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Unpair & Revoke?'),
+        title: const Text('Unpair & revoke?'),
         content: const Text(
           'This disconnects both phones, removes the pairing key from this device, and stops syncing. You can pair again anytime.',
         ),
@@ -396,6 +444,22 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
     }
   }
 
+  Future<void> _openGithubProfile() async {
+    const url = 'https://github.com/bytebandit-07';
+    final messenger = ScaffoldMessenger.of(context);
+    bool opened = false;
+    try {
+      opened = await ref.read(nativeDeviceBridgeProvider).openUrl(url);
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && mounted) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open GitHub profile')),
+      );
+    }
+  }
+
   Future<void> _checkForUpdates() async {
     if (_checkingUpdate) return;
     setState(() => _checkingUpdate = true);
@@ -424,7 +488,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
               : info.releaseUrl;
           return StatefulBuilder(
             builder: (ctx, setDialogState) => AlertDialog(
-              title: Text('Update Available (v${info.latestVersion})'),
+              title: Text('Update available (v${info.latestVersion})'),
               content: ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 280),
                 child: SingleChildScrollView(
@@ -526,644 +590,343 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 112),
           children: [
-            // Header
+            // Clean minimal header
             Padding(
-              padding: const EdgeInsets.only(bottom: 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Settings',
-                    style: TextStyle(
-                      color: bento.textPrimary,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                  const Gap(2),
-                  Text(
-                    'DEVICE & PRIVACY',
-                    style: TextStyle(
-                      color: bento.cyan,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                ],
+              padding: const EdgeInsets.fromLTRB(2, 0, 2, 22),
+              child: Text(
+                'Settings',
+                style: TextStyle(
+                  color: bento.textPrimary,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.4,
+                ),
               ),
             ),
 
-            // Appearance (Dark / Light / System)
-            const _SectionHeader('Appearance'),
-            BentoCard(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      _SettingsIconBadge(
-                        icon: Icons.palette_outlined,
-                        color: bento.purple,
-                      ),
-                      const Gap(12),
-                      Expanded(
-                        child: Text(
-                          'Theme',
-                          style: TextStyle(
-                            color: bento.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Gap(12),
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: bento.cardInput,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: bento.border),
-                    ),
-                    child: Row(
-                      children: [
-                        for (final mode in AppThemeMode.values)
-                          Expanded(
-                            child: _ThemeModeChip(
-                              label: mode.label,
-                              icon: mode == AppThemeMode.dark
-                                  ? Icons.dark_mode_rounded
-                                  : mode == AppThemeMode.light
-                                      ? Icons.light_mode_rounded
-                                      : Icons.brightness_auto_rounded,
-                              selected: settings.themeMode == mode,
-                              onTap: () => controller.setThemeMode(mode),
-                            ),
-                          ),
-                      ],
-                    ),
+            // Appearance (Direct Pill Row — no card wrapper, no icons)
+            const _SectionTitle('Appearance'),
+            const Gap(12),
+            Row(
+              children: [
+                for (var i = 0; i < AppThemeMode.values.length; i++) ...[
+                  if (i > 0) const Gap(8),
+                  _AppearancePill(
+                    label: AppThemeMode.values[i].label,
+                    selected: settings.themeMode == AppThemeMode.values[i],
+                    onTap: () =>
+                        controller.setThemeMode(AppThemeMode.values[i]),
                   ),
                 ],
-              ),
+              ],
             ),
-            const Gap(20),
+            const Gap(28),
 
-            // Device & Sync Filter
-            const _SectionHeader('Device & Sync Filter'),
-            BentoCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: _SettingsIconBadge(
-                      icon: Icons.smartphone_rounded,
-                      color: bento.blueBright,
-                    ),
-                    title: const Text(
-                      'Device Name',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      settings.deviceName.isEmpty
-                          ? 'My Phone'
-                          : settings.deviceName,
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 12,
+            // Device & Sync
+            const _SectionTitle('Device & Sync'),
+            const Gap(10),
+            _SettingsGroup(
+              children: [
+                _SettingsRow(
+                  title: 'Device name',
+                  subtitle: settings.deviceName.isEmpty
+                      ? 'My Phone'
+                      : settings.deviceName,
+                  onTap: () => _editDeviceName(settings.deviceName),
+                ),
+                _SettingsRow(
+                  title: 'Synced apps',
+                  subtitle: settings.allowAllApps
+                      ? 'All apps'
+                      : '${settings.allowedPackages.length} app${settings.allowedPackages.length == 1 ? '' : 's'} allowed',
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const AppSelectionScreen(),
                       ),
-                    ),
-                    trailing: const Icon(Icons.edit_outlined, size: 18),
-                    onTap: () => _editDeviceName(settings.deviceName),
-                  ),
-                  const Divider(indent: 64, endIndent: 14),
-                  ListTile(
-                    leading: _SettingsIconBadge(
-                      icon: Icons.apps_rounded,
-                      color: bento.green,
-                    ),
-                    title: const Text(
-                      'Target App Selection',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      settings.allowAllApps
-                          ? 'All Apps'
-                          : '${settings.allowedPackages.length} app${settings.allowedPackages.length == 1 ? '' : 's'} allowed',
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const AppSelectionScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
+                    );
+                  },
+                ),
+                _SettingsRow(
+                  title: 'Keep history for',
+                  subtitle: settings.retentionPolicy.label,
+                  onTap: () => _pickRetentionPolicy(settings.retentionPolicy),
+                ),
+                _SettingsRow(
+                  title: 'Clear notification history',
+                  subtitle: 'Remove saved notifications from this phone or cloud',
+                  onTap: _confirmClearHistory,
+                ),
+              ],
             ),
-            const Gap(20),
+            const Gap(28),
 
-            // History & Auto-Cleanup
-            const _SectionHeader('History & Auto-Cleanup'),
-            BentoCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: _SettingsIconBadge(
-                      icon: Icons.auto_delete_outlined,
-                      color: bento.purple,
-                    ),
-                    title: const Text(
-                      'Keep History For',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      settings.retentionPolicy.label,
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => _pickRetentionPolicy(settings.retentionPolicy),
-                  ),
-                  const Divider(indent: 64, endIndent: 14),
-                  ListTile(
-                    leading: _SettingsIconBadge(
-                      icon: Icons.delete_outline_rounded,
-                      color: bento.red,
-                    ),
-                    title: const Text(
-                      'Clear Notification History',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      'Remove local or cloud history',
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    onTap: _confirmClearHistory,
-                  ),
-                ],
-              ),
+            // Notifications
+            const _SectionTitle('Notifications'),
+            const Gap(10),
+            _SettingsGroup(
+              children: [
+                _SettingsToggleRow(
+                  title: 'Status bar popups',
+                  subtitle:
+                      'Turn off to view synced alerts in the Feed tab only',
+                  value: settings.showSystemPopups,
+                  onChanged: (v) => controller.setShowSystemPopups(v),
+                ),
+                _SettingsToggleRow(
+                  title: 'Popup sound',
+                  subtitle: 'Play a sound when synced alerts arrive',
+                  value: settings.popupSoundEnabled,
+                  onChanged: settings.showSystemPopups
+                      ? (v) => controller.setPopupSound(v)
+                      : null,
+                ),
+                _SettingsToggleRow(
+                  title: 'Hide content on lockscreen',
+                  subtitle: 'Only show the app name until your phone unlocks',
+                  value: settings.hideContentOnLockscreen,
+                  onChanged: settings.showSystemPopups
+                      ? (v) => controller.setHideContentOnLockscreen(v)
+                      : null,
+                ),
+              ],
             ),
-            const Gap(20),
+            const Gap(28),
 
-            // Receiver Popups
-            const _SectionHeader('Receiver Popups'),
-            BentoCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    secondary: _SettingsIconBadge(
-                      icon: Icons.notifications_active_outlined,
-                      color: bento.blueBright,
-                    ),
-                    title: const Text(
-                      'Show Status Bar Popups',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      'Turn off to view synced notifications in the app Feed only',
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 11.5,
-                      ),
-                    ),
-                    value: settings.showSystemPopups,
-                    onChanged: (v) => controller.setShowSystemPopups(v),
-                  ),
-                  const Divider(indent: 64, endIndent: 14),
-                  SwitchListTile(
-                    secondary: _SettingsIconBadge(
-                      icon: Icons.volume_up_outlined,
-                      color: bento.purple,
-                    ),
-                    title: const Text(
-                      'Popup Sound',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      'Play a sound when synced alerts arrive',
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 11.5,
-                      ),
-                    ),
-                    value: settings.popupSoundEnabled,
-                    onChanged: settings.showSystemPopups
-                        ? (v) => controller.setPopupSound(v)
-                        : null,
-                  ),
-                  const Divider(indent: 64, endIndent: 14),
-                  SwitchListTile(
-                    secondary: _SettingsIconBadge(
-                      icon: Icons.visibility_off_outlined,
-                      color: bento.cyan,
-                    ),
-                    title: const Text(
-                      'Hide Content on Lockscreen',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      'Only show app name until your phone is unlocked',
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 11.5,
-                      ),
-                    ),
-                    value: settings.hideContentOnLockscreen,
-                    onChanged: settings.showSystemPopups
-                        ? (v) => controller.setHideContentOnLockscreen(v)
-                        : null,
-                  ),
-                ],
-              ),
+            // Alerts & Find Device
+            const _SectionTitle('Alerts & Find Device'),
+            const Gap(10),
+            _SettingsGroup(
+              children: [
+                _SettingsToggleRow(
+                  title: 'Low battery alert',
+                  subtitle: 'Notify when your paired phone drops below 20%',
+                  value: settings.lowBatteryAlert,
+                  onChanged: (v) => controller.setLowBatteryAlert(v),
+                ),
+                _SettingsToggleRow(
+                  title: 'Full charge alert',
+                  subtitle: 'Notify when your paired phone reaches 100%',
+                  value: settings.fullChargeAlert,
+                  onChanged: (v) => controller.setFullChargeAlert(v),
+                ),
+                _SettingsToggleRow(
+                  title: 'Device offline alert',
+                  subtitle: 'Notify if your paired phone stops checking in',
+                  value: settings.offlineAlert,
+                  onChanged: (v) => controller.setOfflineAlert(v),
+                ),
+                _SettingsRow(
+                  title: 'Find My Device ringtone',
+                  subtitle: settings.findDeviceRingtoneTitle,
+                  onTap: _pickFindDeviceRingtone,
+                ),
+              ],
             ),
-            const Gap(20),
-
-            // Smart Alerts
-            const _SectionHeader('Smart Alerts'),
-            BentoCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    secondary: _SettingsIconBadge(
-                      icon: Icons.battery_alert_outlined,
-                      color: bento.amber,
-                    ),
-                    title: const Text(
-                      'Low Battery Alert (<20%)',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      'Notify when paired phone battery is low',
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 11.5,
-                      ),
-                    ),
-                    value: settings.lowBatteryAlert,
-                    onChanged: (v) => controller.setLowBatteryAlert(v),
-                  ),
-                  const Divider(indent: 64, endIndent: 14),
-                  SwitchListTile(
-                    secondary: _SettingsIconBadge(
-                      icon: Icons.battery_charging_full_rounded,
-                      color: bento.green,
-                    ),
-                    title: const Text(
-                      'Full Charge Alert (100%)',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      'Notify when paired phone is fully charged',
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 11.5,
-                      ),
-                    ),
-                    value: settings.fullChargeAlert,
-                    onChanged: (v) => controller.setFullChargeAlert(v),
-                  ),
-                  const Divider(indent: 64, endIndent: 14),
-                  SwitchListTile(
-                    secondary: _SettingsIconBadge(
-                      icon: Icons.cloud_off_rounded,
-                      color: bento.pink,
-                    ),
-                    title: const Text(
-                      'Device Offline Alert',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      'Notify if paired phone stops checking in',
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 11.5,
-                      ),
-                    ),
-                    value: settings.offlineAlert,
-                    onChanged: (v) => controller.setOfflineAlert(v),
-                  ),
-                  const Divider(indent: 64, endIndent: 14),
-                  ListTile(
-                    leading: _SettingsIconBadge(
-                      icon: Icons.music_note_rounded,
-                      color: bento.pink,
-                    ),
-                    title: const Text(
-                      'Find My Device Ringtone',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      settings.findDeviceRingtoneTitle,
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 12,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: _pickFindDeviceRingtone,
-                  ),
-                ],
-              ),
-            ),
-            const Gap(20),
-
-            // Permissions & Background
-            const _SectionHeader('Permissions & Background'),
-            BentoCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _WizardItem(
-                    icon: Icons.notifications_outlined,
-                    accent: bento.blueBright,
-                    title: 'Notification Access',
-                    description: 'Read and sync incoming notifications.',
-                    done: _listenerEnabled,
-                    actionLabel: _listenerEnabled ? 'Granted' : 'Enable',
-                    onPressed: () => ref
-                        .read(nativeDeviceBridgeProvider)
-                        .openNotificationListenerSettings(),
-                  ),
-                  const Gap(10),
-                  _WizardItem(
-                    icon: Icons.campaign_outlined,
-                    accent: bento.purple,
-                    title: 'System Alerts',
-                    description:
-                        'Display mirrored notifications and device alerts.',
-                    done: _postNotificationsGranted,
-                    actionLabel: _postNotificationsGranted ? 'Allowed' : 'Allow',
-                    onPressed: _requestNotificationPermission,
-                  ),
-                  const Gap(10),
-                  _WizardItem(
-                    icon: Icons.signal_cellular_alt_rounded,
-                    accent: bento.green,
-                    title: 'Network & Signal Telemetry',
-                    description:
-                        'Report cellular signal strength and carrier status.',
-                    done: _phoneStateGranted,
-                    actionLabel: _phoneStateGranted ? 'Granted' : 'Allow',
-                    onPressed: _requestPhonePermission,
-                  ),
-                  const Gap(10),
-                  _WizardItem(
-                    icon: Icons.wifi_rounded,
-                    accent: bento.cyan,
-                    title: 'Wi-Fi Network Name',
-                    description: 'Display the connected Wi-Fi network name.',
-                    done: _locationGranted,
-                    actionLabel: _locationGranted ? 'Granted' : 'Allow',
-                    onPressed: _requestLocationPermission,
-                  ),
-                  const Gap(10),
-                  _WizardItem(
-                    icon: Icons.bolt_rounded,
-                    accent: bento.amber,
-                    title: 'Background Activity',
-                    description:
-                        'Disable battery restrictions to keep sync and Find My Device reliable.',
-                    done: false,
-                    actionLabel: 'Configure',
-                    onPressed: () => ref
-                        .read(nativeDeviceBridgeProvider)
-                        .openOemBatterySettings(),
-                  ),
-                ],
-              ),
-            ),
-            const Gap(20),
+            const Gap(28),
 
             // Security
-            const _SectionHeader('Security'),
+            const _SectionTitle('Security'),
+            const Gap(10),
+            _SettingsGroup(
+              children: [
+                _SettingsToggleRow(
+                  title: 'App lock',
+                  subtitle:
+                      'Ask for fingerprint or PIN when opening NotifySync',
+                  value: settings.appLockEnabled,
+                  onChanged: _toggleAppLock,
+                ),
+                _SettingsRow(
+                  title: 'Lock after',
+                  subtitle: settings.appLockTimeout.label,
+                  enabled: settings.appLockEnabled,
+                  onTap: settings.appLockEnabled
+                      ? () => _pickAppLockTimeout(settings.appLockTimeout)
+                      : null,
+                ),
+                _SettingsRow(
+                  title: _hasPin ? 'Change PIN' : 'Set PIN',
+                  subtitle:
+                      _hasPin ? 'PIN fallback is active' : 'No PIN configured',
+                  onTap: _showSetPinDialog,
+                ),
+                if (_hasPin)
+                  _SettingsRow(
+                    title: 'Remove PIN',
+                    subtitle: 'Delete the saved fallback PIN from this phone',
+                    onTap: _removePin,
+                  ),
+              ],
+            ),
+            const Gap(28),
+
+            // Permissions & Background
+            const _SectionTitle('Permissions & Background'),
+            const Gap(10),
+            _SettingsGroup(
+              children: [
+                _SettingsRow(
+                  title: 'Notification access',
+                  subtitle: 'Read and share incoming notifications',
+                  trailing: _PermissionStatus(
+                    granted: _listenerEnabled,
+                    label: _listenerEnabled ? 'Granted' : 'Enable',
+                  ),
+                  onTap: () => ref
+                      .read(nativeDeviceBridgeProvider)
+                      .openNotificationListenerSettings(),
+                ),
+                _SettingsRow(
+                  title: 'System alerts',
+                  subtitle: 'Show synced alerts and status notices',
+                  trailing: _PermissionStatus(
+                    granted: _postNotificationsGranted,
+                    label: _postNotificationsGranted ? 'Allowed' : 'Allow',
+                  ),
+                  onTap: _requestNotificationPermission,
+                ),
+                _SettingsRow(
+                  title: 'Cellular signal',
+                  subtitle: 'Report signal strength and carrier name',
+                  trailing: _PermissionStatus(
+                    granted: _phoneStateGranted,
+                    label: _phoneStateGranted ? 'Granted' : 'Allow',
+                  ),
+                  onTap: _requestPhonePermission,
+                ),
+                _SettingsRow(
+                  title: 'Wi-Fi network name',
+                  subtitle: 'Show the connected Wi-Fi name on Dashboard',
+                  trailing: _PermissionStatus(
+                    granted: _locationGranted,
+                    label: _locationGranted ? 'Granted' : 'Allow',
+                  ),
+                  onTap: _requestLocationPermission,
+                ),
+                _SettingsRow(
+                  title: 'Background battery',
+                  subtitle: 'Allow unrestricted running so sync stays reliable',
+                  trailing: _PermissionStatus(
+                    granted: false,
+                    label: 'Configure',
+                  ),
+                  onTap: () => ref
+                      .read(nativeDeviceBridgeProvider)
+                      .openOemBatterySettings(),
+                ),
+              ],
+            ),
+            const Gap(28),
+
+            // About
+            const _SectionTitle('About'),
+            const Gap(10),
+            _SettingsGroup(
+              children: [
+                _SettingsRow(
+                  title: 'Check for updates',
+                  subtitle: 'Current version v${UpdateService.currentVersion}',
+                  trailing: _checkingUpdate
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : null,
+                  onTap: _checkingUpdate ? null : _checkForUpdates,
+                ),
+              ],
+            ),
+            const Gap(20),
+
+            // Standalone Destructive Card (matches Sign out reference card)
             BentoCard(
               padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    secondary: _SettingsIconBadge(
-                      icon: Icons.fingerprint_rounded,
-                      color: bento.purple,
+              borderRadius: 18,
+              onTap: _confirmUnpair,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.link_off_rounded,
+                      color: bento.red,
+                      size: 20,
                     ),
-                    title: const Text(
-                      'Biometric / PIN App Lock',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      'Require unlock when opening or resuming NotifySync',
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 11.5,
+                    const Gap(14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Unpair & revoke',
+                            style: TextStyle(
+                              color: bento.red,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Gap(3),
+                          Text(
+                            'Disconnects both phones and stops syncing on this device',
+                            style: TextStyle(
+                              color: bento.textSecondary,
+                              fontSize: 12.5,
+                              height: 1.3,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    value: settings.appLockEnabled,
-                    onChanged: _toggleAppLock,
-                  ),
-                  const Divider(indent: 64, endIndent: 14),
-                  ListTile(
-                    enabled: settings.appLockEnabled,
-                    leading: _SettingsIconBadge(
-                      icon: Icons.timer_outlined,
-                      color: bento.cyan,
-                    ),
-                    title: const Text(
-                      'Lock After',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      settings.appLockTimeout.label,
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: settings.appLockEnabled
-                        ? () => _pickAppLockTimeout(settings.appLockTimeout)
-                        : null,
-                  ),
-                  const Divider(indent: 64, endIndent: 14),
-                  ListTile(
-                    leading: _SettingsIconBadge(
-                      icon: Icons.pin_outlined,
-                      color: bento.blueBright,
-                    ),
-                    title: Text(
-                      _hasPin ? 'Change PIN' : 'Set PIN',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
-                      ),
-                    ),
-                    subtitle: Text(
-                      _hasPin ? 'PIN fallback is active' : 'No PIN configured',
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: _showSetPinDialog,
-                  ),
-                  if (_hasPin) ...[
-                    const Divider(indent: 64, endIndent: 14),
-                    ListTile(
-                      leading: _SettingsIconBadge(
-                        icon: Icons.lock_reset_rounded,
-                        color: bento.amber,
-                      ),
-                      title: const Text(
-                        'Remove PIN',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                        ),
-                      ),
-                      onTap: () async {
-                        final messenger = ScaffoldMessenger.of(context);
-                        final lockEnabled =
-                            ref.read(appSettingsProvider).appLockEnabled;
-                        final lockService = ref.read(appLockServiceProvider);
-                        if (lockEnabled) {
-                          bool bioAvailable = false;
-                          try {
-                            bioAvailable =
-                                await lockService.isBiometricAvailable();
-                          } catch (_) {}
-                          if (!bioAvailable && mounted) {
-                            final confirmed = await showDialog<bool>(
-                              context: this.context,
-                              builder: (ctx) => AlertDialog(
-                                title:
-                                    const Text('Remove PIN & Disable Lock?'),
-                                content: const Text(
-                                  'No biometrics are available on this device. Removing your PIN will also disable App Lock.',
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(ctx, false),
-                                    child: const Text('Cancel'),
-                                  ),
-                                  FilledButton(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: bento.red,
-                                      foregroundColor: Colors.white,
-                                    ),
-                                    onPressed: () => Navigator.pop(ctx, true),
-                                    child: const Text('Remove & Disable'),
-                                  ),
-                                ],
-                              ),
-                            );
-                            if (confirmed != true) return;
-                            await ref
-                                .read(appSettingsProvider.notifier)
-                                .setAppLockEnabled(false);
-                          }
-                        }
-                        await lockService.clearPin();
-                        if (!mounted) return;
-                        setState(() => _hasPin = false);
-                        messenger.showSnackBar(
-                          const SnackBar(content: Text('PIN removed')),
-                        );
-                      },
+                    const Gap(8),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: bento.dim,
+                      size: 19,
                     ),
                   ],
+                ),
+              ),
+            ),
+            const Gap(20),
+
+            // Footer privacy note & version
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Your notifications are encrypted and shared only between your paired phones.',
+                    style: TextStyle(
+                      color: bento.textSecondary,
+                      fontSize: 12.5,
+                      height: 1.4,
+                    ),
+                  ),
+                  const Gap(8),
+                  Text(
+                    'NotifySync ${UpdateService.currentVersion}',
+                    style: TextStyle(
+                      color: bento.dim,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                 ],
               ),
             ),
-            const Gap(16),
+            const Gap(22),
 
-            // App Updates
-            const _SectionHeader('App Updates'),
-            BentoCard(
-              padding: EdgeInsets.zero,
-              child: ListTile(
-                leading: _SettingsIconBadge(
-                  icon: Icons.system_update_rounded,
-                  color: bento.blue,
-                ),
-                title: const Text(
-                  'Check for Updates',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                ),
-                subtitle: Text(
-                  'Current version v${UpdateService.currentVersion}',
-                  style: TextStyle(
-                    color: bento.textSecondary,
-                    fontSize: 12,
-                  ),
-                ),
-                trailing: _checkingUpdate
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.chevron_right_rounded),
-                onTap: _checkingUpdate ? null : _checkForUpdates,
-              ),
-            ),
-            const Gap(16),
-
-            OutlinedButton.icon(
-              onPressed: _confirmUnpair,
-              style: OutlinedButton.styleFrom(
-                backgroundColor: bento.isDark
-                    ? const Color(0xFF1E1316)
-                    : const Color(0xFFFEF2F2),
-                foregroundColor: bento.red,
-                side: BorderSide(
-                  color: bento.red.withValues(alpha: 0.55),
-                  width: 1.2,
-                ),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              icon: const Icon(Icons.link_off_rounded, size: 18),
-              label: const Text(
-                'Unpair & Revoke',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
+            // Animated GitHub Developer Nameplate
+            _AnimatedGithubNameplate(
+              username: 'bytebandit-07',
+              onTap: _openGithubProfile,
             ),
           ],
         ),
@@ -1172,62 +935,35 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   }
 }
 
-class _SectionHeader extends StatelessWidget {
+class _SectionTitle extends StatelessWidget {
   final String title;
 
-  const _SectionHeader(this.title);
+  const _SectionTitle(this.title);
 
   @override
   Widget build(BuildContext context) {
-    final bento = context.bento;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 2),
       child: Text(
-        title.toUpperCase(),
+        title,
         style: TextStyle(
-          color: bento.textSecondary,
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.8,
+          color: context.bento.textPrimary,
+          fontSize: 17.5,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.2,
         ),
       ),
     );
   }
 }
 
-class _SettingsIconBadge extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-
-  const _SettingsIconBadge({required this.icon, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 34,
-      height: 34,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: color.withValues(alpha: 0.28),
-          width: 1,
-        ),
-      ),
-      child: Icon(icon, color: color, size: 18),
-    );
-  }
-}
-
-class _ThemeModeChip extends StatelessWidget {
+class _AppearancePill extends StatelessWidget {
   final String label;
-  final IconData icon;
   final bool selected;
   final VoidCallback onTap;
 
-  const _ThemeModeChip({
+  const _AppearancePill({
     required this.label,
-    required this.icon,
     required this.selected,
     required this.onTap,
   });
@@ -1239,47 +975,26 @@ class _ThemeModeChip extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(999),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
           decoration: BoxDecoration(
-            color: selected
-                ? bento.blue.withValues(alpha: bento.isDark ? 0.2 : 0.14)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
+            color: selected ? bento.textPrimary : bento.card,
+            borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: selected
-                  ? bento.blue.withValues(alpha: 0.6)
-                  : Colors.transparent,
+              color: selected ? bento.textPrimary : bento.border,
+              width: 1,
             ),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 14,
-                color: selected ? bento.blueBright : bento.textSecondary,
-              ),
-              const Gap(4),
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      color: selected
-                          ? (bento.isDark ? bento.textPrimary : bento.blue)
-                          : bento.textSecondary,
-                      fontSize: 12,
-                      fontWeight:
-                          selected ? FontWeight.w700 : FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? bento.bg : bento.textSecondary,
+              fontSize: 13.5,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            ),
           ),
         ),
       ),
@@ -1287,85 +1002,512 @@ class _ThemeModeChip extends StatelessWidget {
   }
 }
 
-class _WizardItem extends StatelessWidget {
-  final IconData icon;
-  final Color accent;
-  final String title;
-  final String description;
-  final bool done;
-  final String actionLabel;
-  final VoidCallback onPressed;
+class _SettingsGroup extends StatelessWidget {
+  final List<Widget> children;
 
-  const _WizardItem({
-    required this.icon,
-    required this.accent,
+  const _SettingsGroup({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    final bento = context.bento;
+    return BentoCard(
+      padding: EdgeInsets.zero,
+      borderRadius: 18,
+      child: Column(
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            children[i],
+            if (i < children.length - 1)
+              Divider(
+                height: 1,
+                thickness: 1,
+                indent: 18,
+                endIndent: 18,
+                color: bento.divider,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsRow extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final bool enabled;
+
+  const _SettingsRow({
     required this.title,
-    required this.description,
-    required this.done,
-    required this.actionLabel,
-    required this.onPressed,
+    this.subtitle,
+    this.trailing,
+    this.onTap,
+    this.enabled = true,
   });
 
   @override
   Widget build(BuildContext context) {
     final bento = context.bento;
-    final badgeColor = done ? bento.green : accent;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: bento.cardAlt,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: done ? bento.green.withValues(alpha: 0.4) : bento.border,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+      child: Row(
         children: [
-          Row(
-            children: [
-              _SettingsIconBadge(
-                icon: done ? Icons.check_rounded : icon,
-                color: badgeColor,
-              ),
-              const Gap(10),
-              Expanded(
-                child: Text(
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
                   title,
                   style: TextStyle(
-                    color: bento.textPrimary,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
+                    color: enabled
+                        ? bento.textPrimary
+                        : bento.textPrimary.withValues(alpha: 0.4),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const Gap(8),
-          Text(
-            description,
-            style: TextStyle(
-              color: bento.textSecondary,
-              fontSize: 11.5,
-              height: 1.35,
+                if (subtitle != null && subtitle!.isNotEmpty) ...[
+                  const Gap(3),
+                  Text(
+                    subtitle!,
+                    style: TextStyle(
+                      color: enabled
+                          ? bento.textSecondary
+                          : bento.textSecondary.withValues(alpha: 0.4),
+                      fontSize: 12.5,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-          const Gap(10),
-          Align(
-            alignment: Alignment.centerRight,
-            child: OutlinedButton(
-              onPressed: onPressed,
-              style: OutlinedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          const Gap(12),
+          trailing ??
+              Icon(
+                Icons.chevron_right_rounded,
+                color: bento.dim,
+                size: 19,
               ),
-              child: Text(actionLabel),
+        ],
+      ),
+    );
+
+    if (onTap == null || !enabled) return content;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(onTap: onTap, child: content),
+    );
+  }
+}
+
+class _SettingsToggleRow extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  const _SettingsToggleRow({
+    required this.title,
+    this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bento = context.bento;
+    final enabled = onChanged != null;
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: enabled
+                        ? bento.textPrimary
+                        : bento.textPrimary.withValues(alpha: 0.4),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (subtitle != null && subtitle!.isNotEmpty) ...[
+                  const Gap(3),
+                  Text(
+                    subtitle!,
+                    style: TextStyle(
+                      color: enabled
+                          ? bento.textSecondary
+                          : bento.textSecondary.withValues(alpha: 0.4),
+                      fontSize: 12.5,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Gap(12),
+          Switch(value: value, onChanged: onChanged),
+        ],
+      ),
+    );
+
+    if (!enabled) return content;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => onChanged!(!value),
+        child: content,
+      ),
+    );
+  }
+}
+
+class _PermissionStatus extends StatelessWidget {
+  final bool granted;
+  final String label;
+
+  const _PermissionStatus({required this.granted, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final bento = context.bento;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            color: granted ? bento.green : bento.blueBright,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (!granted) ...[
+          const Gap(2),
+          Icon(
+            Icons.chevron_right_rounded,
+            color: bento.dim,
+            size: 18,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Animated liquid-aurora developer nameplate linking to the author's GitHub.
+class _AnimatedGithubNameplate extends StatefulWidget {
+  final String username;
+  final VoidCallback onTap;
+
+  const _AnimatedGithubNameplate({
+    required this.username,
+    required this.onTap,
+  });
+
+  @override
+  State<_AnimatedGithubNameplate> createState() =>
+      _AnimatedGithubNameplateState();
+}
+
+class _AnimatedGithubNameplateState extends State<_AnimatedGithubNameplate>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 8),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disableAnims =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (disableAnims) {
+      if (_controller.isAnimating) _controller.stop();
+      _controller.value = 0.25;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bento = context.bento;
+    final radius = BorderRadius.circular(20);
+
+    return Container(
+      height: 88,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(
+          color: bento.isDark
+              ? Colors.white.withValues(alpha: 0.14)
+              : bento.border,
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A)
+                .withValues(alpha: bento.isDark ? 0.35 : 0.16),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) => CustomPaint(
+                painter: _AuroraMeshPainter(progress: _controller.value),
+              ),
+            ),
+          ),
+          // Subtle frosted readability scrim on the left side behind text
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [
+                    const Color(0xFF0B1120).withValues(alpha: 0.55),
+                    const Color(0xFF0B1120).withValues(alpha: 0.18),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: widget.onTap,
+              borderRadius: radius,
+              splashColor: Colors.white.withValues(alpha: 0.12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    const SizedBox(
+                      width: 34,
+                      height: 34,
+                      child: CustomPaint(
+                        painter: _GithubMarkPainter(color: Colors.white),
+                      ),
+                    ),
+                    const Gap(16),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Made by',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.72),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                          const Gap(1),
+                          Text(
+                            widget.username,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            'github.com/${widget.username}',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.6),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.north_east_rounded,
+                      color: Colors.white.withValues(alpha: 0.75),
+                      size: 18,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
       ),
     );
+  }
+}
+
+class _AuroraMeshPainter extends CustomPainter {
+  final double progress;
+
+  const _AuroraMeshPainter({required this.progress});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = progress * math.pi * 2;
+    final rect = Offset.zero & size;
+
+    // Deep indigo-obsidian base
+    final basePaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color(0xFF0E1B36),
+          Color(0xFF172546),
+          Color(0xFF0D1426),
+        ],
+      ).createShader(rect);
+    canvas.drawRect(rect, basePaint);
+
+    void drawOrb(Offset center, double radius, Color color, double alpha) {
+      final paint = Paint()
+        ..shader = RadialGradient(
+          colors: [
+            color.withValues(alpha: alpha),
+            color.withValues(alpha: alpha * 0.35),
+            color.withValues(alpha: 0),
+          ],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(Rect.fromCircle(center: center, radius: radius));
+      canvas.drawCircle(center, radius, paint);
+    }
+
+    // Soft rose-crimson cloud drifting across right-center
+    drawOrb(
+      Offset(
+        size.width * (0.64 + 0.14 * math.sin(t)),
+        size.height * (0.36 + 0.22 * math.cos(t)),
+      ),
+      size.width * 0.44,
+      const Color(0xFFE15B70),
+      0.62,
+    );
+
+    // Cool pearl-mist plume sweeping through top-right
+    drawOrb(
+      Offset(
+        size.width * (0.86 + 0.08 * math.cos(t * 1.0 + 0.8)),
+        size.height * (0.28 + 0.25 * math.sin(t)),
+      ),
+      size.width * 0.38,
+      const Color(0xFFF1F5F9),
+      0.46,
+    );
+
+    // Electric blue tide on bottom-left
+    drawOrb(
+      Offset(
+        size.width * (0.18 + 0.12 * math.cos(t)),
+        size.height * (0.78 + 0.16 * math.sin(t + 1.2)),
+      ),
+      size.width * 0.42,
+      const Color(0xFF3B82F6),
+      0.42,
+    );
+
+    // Subtle neon-green pulse accent on far right bottom
+    drawOrb(
+      Offset(
+        size.width * (0.90 + 0.05 * math.sin(t * 2)),
+        size.height * (0.88 + 0.10 * math.cos(t)),
+      ),
+      size.width * 0.26,
+      const Color(0xFF35E067),
+      0.22,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _AuroraMeshPainter oldDelegate) {
+    return oldDelegate.progress != progress;
+  }
+}
+
+class _GithubMarkPainter extends CustomPainter {
+  final Color color;
+
+  const _GithubMarkPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = math.min(size.width, size.height) / 24.0;
+    final path = Path()
+      ..moveTo(12 * s, 0.8 * s)
+      ..cubicTo(5.7 * s, 0.8 * s, 0.6 * s, 5.9 * s, 0.6 * s, 12.2 * s)
+      ..cubicTo(0.6 * s, 17.25 * s, 3.85 * s, 21.5 * s, 8.38 * s, 23.0 * s)
+      ..cubicTo(8.95 * s, 23.1 * s, 9.16 * s, 22.76 * s, 9.16 * s, 22.46 * s)
+      ..cubicTo(9.16 * s, 22.19 * s, 9.15 * s, 21.3 * s, 9.14 * s, 20.36 * s)
+      ..cubicTo(5.98 * s, 21.05 * s, 5.31 * s, 19.02 * s, 5.31 * s, 19.02 * s)
+      ..cubicTo(4.79 * s, 17.7 * s, 4.05 * s, 17.35 * s, 4.05 * s, 17.35 * s)
+      ..cubicTo(3.02 * s, 16.65 * s, 4.13 * s, 16.66 * s, 4.13 * s, 16.66 * s)
+      ..cubicTo(5.27 * s, 16.74 * s, 5.87 * s, 17.83 * s, 5.87 * s, 17.83 * s)
+      ..cubicTo(6.88 * s, 19.56 * s, 8.53 * s, 19.06 * s, 9.18 * s, 18.77 * s)
+      ..cubicTo(9.28 * s, 18.04 * s, 9.57 * s, 17.54 * s, 9.9 * s, 17.25 * s)
+      ..cubicTo(7.37 * s, 16.96 * s, 4.71 * s, 15.99 * s, 4.71 * s, 11.63 * s)
+      ..cubicTo(4.71 * s, 10.39 * s, 5.15 * s, 9.37 * s, 5.88 * s, 8.58 * s)
+      ..cubicTo(5.76 * s, 8.29 * s, 5.37 * s, 7.13 * s, 5.99 * s, 5.56 * s)
+      ..cubicTo(5.99 * s, 5.56 * s, 6.95 * s, 5.25 * s, 9.13 * s, 6.73 * s)
+      ..cubicTo(10.04 * s, 6.48 * s, 11.02 * s, 6.35 * s, 12.0 * s, 6.35 * s)
+      ..cubicTo(12.98 * s, 6.35 * s, 13.96 * s, 6.48 * s, 14.87 * s, 6.73 * s)
+      ..cubicTo(17.05 * s, 5.25 * s, 18.01 * s, 5.56 * s, 18.01 * s, 5.56 * s)
+      ..cubicTo(18.63 * s, 7.13 * s, 18.24 * s, 8.29 * s, 18.12 * s, 8.58 * s)
+      ..cubicTo(18.85 * s, 9.37 * s, 19.29 * s, 10.39 * s, 19.29 * s, 11.63 * s)
+      ..cubicTo(19.29 * s, 16.0 * s, 16.62 * s, 16.96 * s, 14.08 * s, 17.24 * s)
+      ..cubicTo(14.49 * s, 17.59 * s, 14.85 * s, 18.29 * s, 14.85 * s, 19.35 * s)
+      ..cubicTo(14.85 * s, 20.88 * s, 14.84 * s, 22.11 * s, 14.84 * s, 22.46 * s)
+      ..cubicTo(14.84 * s, 22.76 * s, 15.05 * s, 23.11 * s, 15.63 * s, 23.0 * s)
+      ..cubicTo(20.16 * s, 21.49 * s, 23.4 * s, 17.24 * s, 23.4 * s, 12.2 * s)
+      ..cubicTo(23.4 * s, 5.9 * s, 18.3 * s, 0.8 * s, 12 * s, 0.8 * s)
+      ..close();
+
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.fill
+        ..isAntiAlias = true,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _GithubMarkPainter oldDelegate) {
+    return oldDelegate.color != color;
   }
 }
 
@@ -1396,7 +1538,7 @@ class _DeviceNameDialogState extends State<_DeviceNameDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Device Name'),
+      title: const Text('Device name'),
       content: TextField(
         controller: _controller,
         autofocus: true,
@@ -1478,7 +1620,7 @@ class _SetPinDialogState extends State<_SetPinDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.hasExistingPin ? 'Change App PIN' : 'Set App PIN'),
+      title: Text(widget.hasExistingPin ? 'Change app PIN' : 'Set app PIN'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

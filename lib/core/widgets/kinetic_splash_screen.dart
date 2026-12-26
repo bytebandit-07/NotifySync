@@ -24,7 +24,7 @@ class _KineticSplashScreenState extends State<KineticSplashScreen>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: const Duration(milliseconds: 2200),
     )..addStatusListener((status) {
         if (status == AnimationStatus.completed) {
           _notifyDone();
@@ -63,23 +63,25 @@ class _KineticSplashScreenState extends State<KineticSplashScreen>
       builder: (context, _) {
         final t = _controller.value;
 
-        // 0.00..0.40: crisp hold; 0.40..0.88: outward diagonal split;
-        // 0.72..1.00: smooth screen fade-out.
-        final splitRaw = ((t - 0.40) / 0.48).clamp(0.0, 1.0);
+        // 0.00..0.43 (~0.95s): crisp hold & gentle settle;
+        // 0.43..0.84 (~0.90s): smooth outward diagonal kinetic split;
+        // 0.84..1.00 (~0.35s): silky fade-out reveal.
+        final splitRaw = ((t - 0.43) / 0.41).clamp(0.0, 1.0);
         final split = Curves.easeInOutCubic.transform(splitRaw);
-        final fadeRaw = ((t - 0.72) / 0.28).clamp(0.0, 1.0);
+        final fadeRaw = ((t - 0.84) / 0.16).clamp(0.0, 1.0);
         final overlayOpacity = 1.0 - Curves.easeOut.transform(fadeRaw);
         final wordmarkOpacity =
             (1.0 - Curves.easeIn.transform(((t - 0.45) / 0.30).clamp(0.0, 1.0)))
                 .clamp(0.0, 1.0);
         final logoScale = 0.96 +
-            0.04 * Curves.easeOutCubic.transform((t / 0.28).clamp(0.0, 1.0));
+            0.04 * Curves.easeOutCubic.transform((t / 0.25).clamp(0.0, 1.0));
 
         return IgnorePointer(
           ignoring: fadeRaw > 0.4,
           child: Opacity(
             opacity: overlayOpacity,
-            child: ColoredBox(
+            child: Material(
+              type: MaterialType.canvas,
               color: bento.bg,
               child: Center(
                 child: Column(
@@ -108,6 +110,7 @@ class _KineticSplashScreenState extends State<KineticSplashScreen>
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 4.5,
+                          decoration: TextDecoration.none,
                         ),
                       ),
                     ),
