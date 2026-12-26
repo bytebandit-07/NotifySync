@@ -40,6 +40,7 @@ class TelemetryService {
   String? _subscribedPairId;
   DateTime? _lastHandledRefresh;
   DateTime? _lastHandledRing;
+  DateTime? _lastHandledStopRing;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _refreshSub;
 
   bool get _firebaseReady => Firebase.apps.isNotEmpty;
@@ -123,6 +124,7 @@ class TelemetryService {
     _subscribedPairId = pairId;
     _lastHandledRefresh = null;
     _lastHandledRing = null;
+    _lastHandledStopRing = null;
 
     if (pairId == null || pairId.isEmpty) return;
 
@@ -160,12 +162,30 @@ class TelemetryService {
             _lastHandledRing == null || ringAt.isAfter(_lastHandledRing!);
         if (isNewRing && age <= _staleRingWindow) {
           _lastHandledRing = ringAt;
-          await _bridge.startFindMyDeviceRing();
+          final settings = await _settings.load();
+          await _bridge.startFindMyDeviceRing(
+            ringtoneUri: settings.findDeviceRingtoneUri,
+          );
           await _postAlert(
             id: _findMyDeviceNotificationId,
             title: 'Find My Device',
             body: 'Your paired phone is ringing this device',
           );
+        }
+      }
+
+      // Handle remote Stop Ringing commands from peer.
+      final stopTs = data['ringStopRequestedAt'];
+      final stopBy = data['ringStopRequestedBy'] as String?;
+      final isOwnStop = stopBy != null && myUid != null && stopBy == myUid;
+      if (!isOwnStop && stopTs is Timestamp) {
+        final stopAt = stopTs.toDate();
+        final age = DateTime.now().difference(stopAt).abs();
+        final isNewStop = _lastHandledStopRing == null ||
+            stopAt.isAfter(_lastHandledStopRing!);
+        if (isNewStop && age <= _staleRingWindow) {
+          _lastHandledStopRing = stopAt;
+          await stopRinging();
         }
       }
     }, onError: (_) {});

@@ -15,7 +15,7 @@ import 'package:notify_sync/services/settings_repository.dart';
 class NotificationFilterHelper {
   NotificationFilterHelper._();
 
-  static const String selfPackageName = 'com.batman.notify_sync';
+  static const String selfPackageName = 'com.notifysync.app';
 
   static const Set<String> _noisySystemPackages = {
     'android',
@@ -388,7 +388,7 @@ class SyncEngine {
       visibility: settings.hideContentOnLockscreen
           ? NotificationVisibility.private
           : NotificationVisibility.public,
-      groupKey: 'com.batman.notify_sync.MIRRORED',
+      groupKey: 'com.notifysync.app.MIRRORED',
     );
 
     // Deterministic ID per peer+app so repeated alerts update 1 clean notification

@@ -7,6 +7,7 @@ import 'package:notify_sync/core/widgets/bento_card.dart';
 import 'package:notify_sync/features/settings/app_selection_screen.dart';
 import 'package:notify_sync/models/device_role_mode.dart';
 import 'package:notify_sync/services/app_providers.dart';
+import 'package:notify_sync/services/update_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 class SettingsTab extends ConsumerStatefulWidget {
@@ -23,6 +24,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   bool _phoneStateGranted = false;
   bool _locationGranted = false;
   bool _hasPin = false;
+  bool _checkingUpdate = false;
 
   @override
   void initState() {
@@ -365,6 +367,119 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       messenger.showSnackBar(
         SnackBar(content: Text('Could not request permission: $e')),
       );
+    }
+  }
+
+  Future<void> _pickFindDeviceRingtone() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final currentUri = ref.read(appSettingsProvider).findDeviceRingtoneUri;
+    try {
+      final picked = await ref
+          .read(nativeDeviceBridgeProvider)
+          .pickFindDeviceRingtone(currentUri: currentUri);
+      if (picked == null || !mounted) return;
+      await ref.read(appSettingsProvider.notifier).setFindDeviceRingtone(
+            uri: picked['uri'],
+            title: (picked['title']?.trim().isNotEmpty ?? false)
+                ? picked['title']!.trim()
+                : 'Default Alarm',
+          );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Ringtone updated')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open ringtone picker')),
+      );
+    }
+  }
+
+  Future<void> _checkForUpdates() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final info = await ref.read(updateServiceProvider).checkForUpdate();
+      if (!mounted) return;
+      if (!info.hasUpdate) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'You are on the latest version (v${info.currentVersion})',
+            ),
+          ),
+        );
+        return;
+      }
+
+      final download = await showDialog<bool>(
+        context: context,
+        builder: (ctx) {
+          final bento = ctx.bento;
+          return AlertDialog(
+            title: Text('Update Available (v${info.latestVersion})'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 280),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Installed: v${info.currentVersion}',
+                      style: TextStyle(
+                        color: bento.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Gap(12),
+                    Text(
+                      info.releaseNotes.trim().isNotEmpty
+                          ? info.releaseNotes.trim()
+                          : 'Bug fixes and performance improvements.',
+                      style: TextStyle(
+                        color: bento.textPrimary,
+                        fontSize: 13,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Later'),
+              ),
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(ctx, true),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: const Text('Download Update'),
+              ),
+            ],
+          );
+        },
+      );
+
+      if (download == true && mounted) {
+        final targetUrl = info.downloadUrl.isNotEmpty
+            ? info.downloadUrl
+            : info.releaseUrl;
+        await ref.read(nativeDeviceBridgeProvider).openUrl(targetUrl);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not check for updates right now')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _checkingUpdate = false);
+      }
     }
   }
 
@@ -726,6 +841,29 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                     value: settings.offlineAlert,
                     onChanged: (v) => controller.setOfflineAlert(v),
                   ),
+                  const Divider(indent: 64, endIndent: 14),
+                  ListTile(
+                    leading: _SettingsIconBadge(
+                      icon: Icons.music_note_rounded,
+                      color: bento.pink,
+                    ),
+                    title: const Text(
+                      'Find My Device Ringtone',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      settings.findDeviceRingtoneTitle,
+                      style: TextStyle(
+                        color: bento.textSecondary,
+                        fontSize: 12,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _pickFindDeviceRingtone,
+                  ),
                 ],
               ),
             ),
@@ -937,6 +1075,38 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                     ),
                   ],
                 ],
+              ),
+            ),
+            const Gap(16),
+
+            // App Updates
+            const _SectionHeader('App Updates'),
+            BentoCard(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                leading: _SettingsIconBadge(
+                  icon: Icons.system_update_rounded,
+                  color: bento.blue,
+                ),
+                title: const Text(
+                  'Check for Updates',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                ),
+                subtitle: Text(
+                  'Current version v${UpdateService.currentVersion}',
+                  style: TextStyle(
+                    color: bento.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+                trailing: _checkingUpdate
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.chevron_right_rounded),
+                onTap: _checkingUpdate ? null : _checkForUpdates,
               ),
             ),
             const Gap(16),

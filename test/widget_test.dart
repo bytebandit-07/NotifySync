@@ -267,4 +267,25 @@ void main() {
     expect(loadedSystem.themeMode, AppThemeMode.system);
     expect(AppThemeMode.system.label, 'System');
   });
+
+  test('findDeviceRingtone Uri and Title persist in SettingsRepository',
+      () async {
+    final repo = SettingsRepository();
+    final defaults = await repo.load();
+    expect(defaults.findDeviceRingtoneUri, isNull);
+    expect(defaults.findDeviceRingtoneTitle, 'Default Alarm');
+
+    await repo.save(
+      defaults.copyWith(
+        findDeviceRingtoneUri: 'content://media/internal/audio/media/42',
+        findDeviceRingtoneTitle: 'Argon Alarm',
+      ),
+    );
+    final loaded = await repo.load();
+    expect(
+      loaded.findDeviceRingtoneUri,
+      'content://media/internal/audio/media/42',
+    );
+    expect(loaded.findDeviceRingtoneTitle, 'Argon Alarm');
+  });
 }

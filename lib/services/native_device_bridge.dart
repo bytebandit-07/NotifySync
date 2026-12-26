@@ -112,9 +112,12 @@ class NativeDeviceBridge {
     }
   }
 
-  Future<bool> startFindMyDeviceRing() async {
+  Future<bool> startFindMyDeviceRing({String? ringtoneUri}) async {
     try {
-      return await _channel.invokeMethod<bool>('startFindMyDeviceRing') ??
+      return await _channel.invokeMethod<bool>(
+            'startFindMyDeviceRing',
+            ringtoneUri != null ? {'ringtoneUri': ringtoneUri} : null,
+          ) ??
           false;
     } catch (_) {
       return false;
@@ -124,6 +127,37 @@ class NativeDeviceBridge {
   Future<bool> stopFindMyDeviceRing() async {
     try {
       return await _channel.invokeMethod<bool>('stopFindMyDeviceRing') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<Map<String, String?>?> pickFindDeviceRingtone({
+    String? currentUri,
+  }) async {
+    try {
+      final result = await _channel.invokeMapMethod<String, dynamic>(
+        'pickRingtone',
+        currentUri != null ? {'currentUri': currentUri} : null,
+      );
+      if (result == null) return null;
+      return {
+        'uri': result['uri'] as String?,
+        'title': result['title'] as String?,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> openUrl(String url) async {
+    if (url.trim().isEmpty) return false;
+    try {
+      return await _channel.invokeMethod<bool>(
+            'openUrl',
+            {'url': url.trim()},
+          ) ??
+          false;
     } catch (_) {
       return false;
     }

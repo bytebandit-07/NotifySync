@@ -1,6 +1,7 @@
 package com.batman.device_telemetry
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -38,15 +39,25 @@ import android.telephony.CellInfoWcdma
 import android.telephony.ServiceState
 import android.telephony.TelephonyManager
 import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.PluginRegistry
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
-class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
+class DeviceTelemetryPlugin :
+    FlutterPlugin,
+    MethodChannel.MethodCallHandler,
+    ActivityAware,
+    PluginRegistry.ActivityResultListener {
     private val channelName = "com.batman.notify_sync/device"
+    private val ringtoneRequestCode = 9417
     private lateinit var channel: MethodChannel
     private lateinit var applicationContext: Context
+    private var activityBinding: ActivityPluginBinding? = null
+    private var pendingRingtoneResult: MethodChannel.Result? = null
     private val executor = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var ringPlayer: MediaPlayer? = null
@@ -64,6 +75,63 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         stopFindMyDeviceRing()
         channel.setMethodCallHandler(null)
         executor.shutdown()
+    }
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        activityBinding = binding
+        binding.addActivityResultListener(this)
+    }
+
+    override fun onDetachedFromActivityForConfigChanges() {
+        activityBinding?.removeActivityResultListener(this)
+        activityBinding = null
+    }
+
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
+        activityBinding = binding
+        binding.addActivityResultListener(this)
+    }
+
+    override fun onDetachedFromActivity() {
+        activityBinding?.removeActivityResultListener(this)
+        activityBinding = null
+        pendingRingtoneResult?.success(null)
+        pendingRingtoneResult = null
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != ringtoneRequestCode) return false
+        val pending = pendingRingtoneResult ?: return true
+        pendingRingtoneResult = null
+
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            pending.success(null)
+            return true
+        }
+
+        val pickedUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        }
+
+        if (pickedUri == null) {
+            pending.success(mapOf("uri" to null, "title" to "Default Alarm"))
+            return true
+        }
+
+        val title = try {
+            RingtoneManager.getRingtone(applicationContext, pickedUri)
+                ?.getTitle(applicationContext)
+                ?.takeIf { it.isNotBlank() }
+                ?: "Custom Tone"
+        } catch (_: Throwable) {
+            "Custom Tone"
+        }
+
+        pending.success(mapOf("uri" to pickedUri.toString(), "title" to title))
+        return true
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -120,11 +188,22 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             }
 
             "startFindMyDeviceRing" -> {
-                mainHandler.post { result.success(startFindMyDeviceRing()) }
+                val ringtoneUri = call.argument<String>("ringtoneUri")
+                mainHandler.post { result.success(startFindMyDeviceRing(ringtoneUri)) }
             }
 
             "stopFindMyDeviceRing" -> {
                 mainHandler.post { result.success(stopFindMyDeviceRing()) }
+            }
+
+            "pickRingtone" -> {
+                val currentUri = call.argument<String>("currentUri")
+                openRingtonePicker(currentUri, result)
+            }
+
+            "openUrl" -> {
+                val url = call.argument<String>("url")
+                result.success(openExternalUrl(url))
             }
 
             else -> result.notImplemented()
@@ -410,27 +489,33 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     private fun fetchInstalledApps(includeSystem: Boolean): List<Map<String, Any>> {
         val results = mutableListOf<Map<String, Any>>()
+        val seen = mutableSetOf<String>()
         try {
             val pm = applicationContext.packageManager
             val selfPackage = applicationContext.packageName
-            val packages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
+            val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            val resolveInfos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(
+                    launcherIntent,
+                    PackageManager.ResolveInfoFlags.of(0L)
+                )
             } else {
                 @Suppress("DEPRECATION")
-                pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                pm.queryIntentActivities(launcherIntent, 0)
             }
 
-            for (appInfo in packages) {
+            for (ri in resolveInfos) {
+                val appInfo = ri.activityInfo?.applicationInfo ?: continue
                 val pkg = appInfo.packageName ?: continue
-                if (pkg == selfPackage) continue
+                if (pkg == selfPackage || !seen.add(pkg)) continue
 
                 val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
                 val isUpdatedSystem =
                     (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
-                val hasLauncher = pm.getLaunchIntentForPackage(pkg) != null
 
                 if (!includeSystem && isSystem && !isUpdatedSystem) continue
-                if (includeSystem && isSystem && !hasLauncher) continue
 
                 val label = try {
                     pm.getApplicationLabel(appInfo).toString().ifBlank { pkg }
@@ -569,11 +654,6 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             )
         }
 
-        candidates.add(
-            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:$selfPackage")
-            }
-        )
         candidates.add(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         candidates.add(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -626,8 +706,56 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         return cleaned
     }
 
+    private fun openRingtonePicker(currentUri: String?, result: MethodChannel.Result) {
+        val activity = activityBinding?.activity
+        if (activity == null) {
+            result.success(null)
+            return
+        }
+        pendingRingtoneResult?.success(null)
+        pendingRingtoneResult = result
+        try {
+            val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Find My Device Ringtone")
+                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                putExtra(
+                    RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI,
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                )
+                if (!currentUri.isNullOrBlank()) {
+                    putExtra(
+                        RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
+                        Uri.parse(currentUri)
+                    )
+                }
+            }
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, ringtoneRequestCode)
+        } catch (_: Throwable) {
+            pendingRingtoneResult = null
+            result.success(null)
+        }
+    }
+
+    private fun openExternalUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        return try {
+            val parsed = Uri.parse(url.trim())
+            if (parsed.scheme != "https" && parsed.scheme != "http") return false
+            val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            applicationContext.startActivity(intent)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     @SuppressLint("MissingPermission")
-    private fun startFindMyDeviceRing(): Boolean {
+    private fun startFindMyDeviceRing(customRingtoneUri: String? = null): Boolean {
         return try {
             stopFindMyDeviceRing()
 
@@ -641,23 +769,40 @@ class DeviceTelemetryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
             }
 
-            val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val candidates = mutableListOf<Uri>()
+            if (!customRingtoneUri.isNullOrBlank()) {
+                try {
+                    candidates.add(Uri.parse(customRingtoneUri.trim()))
+                } catch (_: Throwable) {
+                }
+            }
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)?.let { candidates.add(it) }
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)?.let { candidates.add(it) }
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)?.let { candidates.add(it) }
 
-            if (alarmUri != null) {
-                val player = MediaPlayer()
-                ringPlayer = player
-                player.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                player.setDataSource(applicationContext, alarmUri)
-                player.isLooping = true
-                player.prepare()
-                player.start()
+            val audioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+
+            for (uri in candidates) {
+                var player: MediaPlayer? = null
+                try {
+                    player = MediaPlayer()
+                    ringPlayer = player
+                    player.setAudioAttributes(audioAttrs)
+                    player.setDataSource(applicationContext, uri)
+                    player.isLooping = true
+                    player.prepare()
+                    player.start()
+                    break
+                } catch (_: Throwable) {
+                    ringPlayer = null
+                    try {
+                        player?.release()
+                    } catch (_: Throwable) {
+                    }
+                }
             }
 
             // Gentle repeating vibration pattern (API 26+ safe)

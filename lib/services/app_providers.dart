@@ -8,6 +8,7 @@ import 'package:notify_sync/services/pairing_service.dart';
 import 'package:notify_sync/services/settings_repository.dart';
 import 'package:notify_sync/services/sync_engine.dart';
 import 'package:notify_sync/services/telemetry_service.dart';
+import 'package:notify_sync/services/update_service.dart';
 
 final settingsRepositoryProvider = Provider<SettingsRepository>((ref) {
   return SettingsRepository();
@@ -57,6 +58,10 @@ final telemetryServiceProvider = Provider<TelemetryService>((ref) {
 
 final appLockServiceProvider = Provider<AppLockService>((ref) {
   return AppLockService();
+});
+
+final updateServiceProvider = Provider<UpdateService>((ref) {
+  return const UpdateService();
 });
 
 final pairSessionProvider = StreamProvider<PairSession?>((ref) {

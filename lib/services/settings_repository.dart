@@ -20,6 +20,8 @@ class AppSettingsState {
     this.appLockTimeout = AppLockTimeout.immediately,
     required this.remotePeerMuted,
     this.themeMode = AppThemeMode.dark,
+    this.findDeviceRingtoneUri,
+    this.findDeviceRingtoneTitle = 'Default Alarm',
   });
 
   final String deviceName;
@@ -37,6 +39,8 @@ class AppSettingsState {
   final AppLockTimeout appLockTimeout;
   final bool remotePeerMuted;
   final AppThemeMode themeMode;
+  final String? findDeviceRingtoneUri;
+  final String findDeviceRingtoneTitle;
 
   factory AppSettingsState.defaults() {
     return const AppSettingsState(
@@ -55,6 +59,8 @@ class AppSettingsState {
       appLockTimeout: AppLockTimeout.immediately,
       remotePeerMuted: false,
       themeMode: AppThemeMode.dark,
+      findDeviceRingtoneUri: null,
+      findDeviceRingtoneTitle: 'Default Alarm',
     );
   }
 
@@ -75,6 +81,8 @@ class AppSettingsState {
       'appLockTimeout': appLockTimeout.name,
       'remotePeerMuted': remotePeerMuted,
       'themeMode': themeMode.name,
+      'findDeviceRingtoneUri': findDeviceRingtoneUri,
+      'findDeviceRingtoneTitle': findDeviceRingtoneTitle,
     };
   }
 
@@ -129,6 +137,11 @@ class AppSettingsState {
       remotePeerMuted:
           map['remotePeerMuted'] as bool? ?? defaults.remotePeerMuted,
       themeMode: themeMode,
+      findDeviceRingtoneUri: map['findDeviceRingtoneUri'] as String?,
+      findDeviceRingtoneTitle:
+          (map['findDeviceRingtoneTitle'] as String?)?.trim().isNotEmpty == true
+              ? (map['findDeviceRingtoneTitle'] as String).trim()
+              : defaults.findDeviceRingtoneTitle,
     );
   }
 
@@ -148,6 +161,9 @@ class AppSettingsState {
     AppLockTimeout? appLockTimeout,
     bool? remotePeerMuted,
     AppThemeMode? themeMode,
+    String? findDeviceRingtoneUri,
+    bool clearFindDeviceRingtoneUri = false,
+    String? findDeviceRingtoneTitle,
   }) {
     return AppSettingsState(
       deviceName: deviceName ?? this.deviceName,
@@ -166,6 +182,11 @@ class AppSettingsState {
       appLockTimeout: appLockTimeout ?? this.appLockTimeout,
       remotePeerMuted: remotePeerMuted ?? this.remotePeerMuted,
       themeMode: themeMode ?? this.themeMode,
+      findDeviceRingtoneUri: clearFindDeviceRingtoneUri
+          ? null
+          : (findDeviceRingtoneUri ?? this.findDeviceRingtoneUri),
+      findDeviceRingtoneTitle:
+          findDeviceRingtoneTitle ?? this.findDeviceRingtoneTitle,
     );
   }
 }
@@ -188,6 +209,8 @@ class SettingsRepository {
   static const String _kAppLockTimeout = 'app_lock_timeout';
   static const String _kRemotePeerMuted = 'remote_peer_muted';
   static const String _kThemeMode = 'theme_mode';
+  static const String _kFindDeviceRingtoneUri = 'find_device_ringtone_uri';
+  static const String _kFindDeviceRingtoneTitle = 'find_device_ringtone_title';
 
   // Pairing metadata keys (shared between UI and background isolate)
   static const String kPairId = 'pair_id';
@@ -271,6 +294,12 @@ class SettingsRepository {
       remotePeerMuted:
           box.get(_kRemotePeerMuted) as bool? ?? defaults.remotePeerMuted,
       themeMode: themeMode,
+      findDeviceRingtoneUri: box.get(_kFindDeviceRingtoneUri) as String?,
+      findDeviceRingtoneTitle:
+          (box.get(_kFindDeviceRingtoneTitle) as String?)?.trim().isNotEmpty ==
+                  true
+              ? (box.get(_kFindDeviceRingtoneTitle) as String).trim()
+              : defaults.findDeviceRingtoneTitle,
     );
   }
 
@@ -292,6 +321,8 @@ class SettingsRepository {
       _kAppLockTimeout: state.appLockTimeout.name,
       _kRemotePeerMuted: state.remotePeerMuted,
       _kThemeMode: state.themeMode.name,
+      _kFindDeviceRingtoneUri: state.findDeviceRingtoneUri,
+      _kFindDeviceRingtoneTitle: state.findDeviceRingtoneTitle,
     });
   }
 
@@ -460,5 +491,20 @@ class SettingsController extends StateNotifier<AppSettingsState> {
 
   Future<void> setThemeMode(AppThemeMode mode) async {
     await _update(state.copyWith(themeMode: mode));
+  }
+
+  Future<void> setFindDeviceRingtone({
+    String? uri,
+    required String title,
+  }) async {
+    final cleanTitle = title.trim().isEmpty ? 'Default Alarm' : title.trim();
+    final cleanUri = (uri != null && uri.trim().isNotEmpty) ? uri.trim() : null;
+    await _update(
+      state.copyWith(
+        findDeviceRingtoneUri: cleanUri,
+        clearFindDeviceRingtoneUri: cleanUri == null,
+        findDeviceRingtoneTitle: cleanTitle,
+      ),
+    );
   }
 }

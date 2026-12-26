@@ -5,14 +5,14 @@ import 'package:notify_sync/services/sync_engine.dart';
 
 void main() {
   group('NotificationFilterHelper.shouldForward', () {
-    test('prevents loops by always ignoring com.batman.notify_sync', () {
+    test('prevents loops by always ignoring com.notifysync.app', () {
       expect(
         NotificationFilterHelper.shouldForward(
-          packageName: 'com.batman.notify_sync',
+          packageName: 'com.notifysync.app',
           title: 'Mirrored',
           content: 'From peer',
           allowAllApps: true,
-          allowedPackages: const ['com.batman.notify_sync'],
+          allowedPackages: const ['com.notifysync.app'],
           direction: SyncDirection.bothWays,
         ),
         isFalse,

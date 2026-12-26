@@ -1,4 +1,4 @@
-package com.batman.notify_sync
+package com.notifysync.app
 
 import io.flutter.embedding.android.FlutterFragmentActivity
 

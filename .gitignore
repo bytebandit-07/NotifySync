@@ -46,3 +46,7 @@ ios/.generated/
 # Firebase credentials (never commit project keys)
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist
+
+# Release signing secrets (never commit keystore or passwords)
+android/key.properties
+android/keystore/

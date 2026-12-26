@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gap/gap.dart';
@@ -26,7 +28,10 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
   bool _listenerEnabled = true;
   bool _refreshingPeer = false;
   bool _ringingPeer = false;
+  bool _peerRinging = false;
+  bool _stoppingRemoteRing = false;
   bool _togglingService = false;
+  Timer? _peerRingTimer;
 
   @override
   void initState() {
@@ -37,6 +42,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
 
   @override
   void dispose() {
+    _peerRingTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -175,7 +181,12 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref.read(pairingServiceProvider).requestPeerRing();
+      _peerRingTimer?.cancel();
+      _peerRingTimer = Timer(const Duration(seconds: 30), () {
+        if (mounted) setState(() => _peerRinging = false);
+      });
       if (mounted) {
+        setState(() => _peerRinging = true);
         messenger.showSnackBar(
           const SnackBar(content: Text('Ringing paired device...')),
         );
@@ -189,6 +200,32 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     } finally {
       if (mounted) {
         setState(() => _ringingPeer = false);
+      }
+    }
+  }
+
+  Future<void> _stopRemoteRing() async {
+    if (_stoppingRemoteRing) return;
+    setState(() => _stoppingRemoteRing = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(pairingServiceProvider).requestPeerStopRing();
+      _peerRingTimer?.cancel();
+      if (mounted) {
+        setState(() => _peerRinging = false);
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Stopped ringing on paired phone')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Could not stop remote ring: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _stoppingRemoteRing = false);
       }
     }
   }
@@ -299,9 +336,12 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
                     remoteMuted: settings.remotePeerMuted,
                     refreshing: _refreshingPeer,
                     ringingPeer: _ringingPeer,
+                    peerRinging: _peerRinging,
+                    stoppingRemoteRing: _stoppingRemoteRing,
                     onRefresh: _refreshPeerStatus,
                     onToggleMute: _togglePeerMuted,
                     onRingPeer: _ringPeerDevice,
+                    onStopRemoteRing: _stopRemoteRing,
                     onStopRing: _stopLocalRing,
                     onRepair: _repairOrShowCode,
                   ),
@@ -786,9 +826,12 @@ class _PeerStatusCard extends StatelessWidget {
   final bool remoteMuted;
   final bool refreshing;
   final bool ringingPeer;
+  final bool peerRinging;
+  final bool stoppingRemoteRing;
   final VoidCallback onRefresh;
   final ValueChanged<bool> onToggleMute;
   final VoidCallback onRingPeer;
+  final VoidCallback onStopRemoteRing;
   final VoidCallback onStopRing;
   final VoidCallback onRepair;
 
@@ -797,9 +840,12 @@ class _PeerStatusCard extends StatelessWidget {
     required this.remoteMuted,
     required this.refreshing,
     required this.ringingPeer,
+    required this.peerRinging,
+    required this.stoppingRemoteRing,
     required this.onRefresh,
     required this.onToggleMute,
     required this.onRingPeer,
+    required this.onStopRemoteRing,
     required this.onStopRing,
     required this.onRepair,
   });
@@ -842,10 +888,10 @@ class _PeerStatusCard extends StatelessWidget {
                         : bento.border,
                   ),
                 ),
-                child: Icon(
-                  Icons.devices_rounded,
+                child: _PairedPhonesIcon(
                   color: isOnline ? bento.green : bento.textSecondary,
-                  size: 20,
+                  dotColor: isOnline ? bento.green : bento.dim,
+                  size: 22,
                 ),
               ),
               const Gap(12),
@@ -967,34 +1013,67 @@ class _PeerStatusCard extends StatelessWidget {
             children: [
               Expanded(
                 flex: 3,
-                child: OutlinedButton.icon(
-                  onPressed: ringingPeer ? null : onRingPeer,
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: bento.amber.withValues(alpha: 0.14),
-                    foregroundColor: bento.amber,
-                    side: BorderSide(
-                      color: bento.amber.withValues(alpha: 0.48),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 11,
-                    ),
-                  ),
-                  icon: ringingPeer
-                      ? SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: bento.amber,
+                child: peerRinging
+                    ? OutlinedButton.icon(
+                        onPressed:
+                            stoppingRemoteRing ? null : onStopRemoteRing,
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: bento.red.withValues(alpha: 0.16),
+                          foregroundColor: bento.red,
+                          side: BorderSide(
+                            color: bento.red.withValues(alpha: 0.6),
                           ),
-                        )
-                      : const Icon(Icons.ring_volume_rounded, size: 17),
-                  label: const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text('Find Device'),
-                  ),
-                ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 11,
+                          ),
+                        ),
+                        icon: stoppingRemoteRing
+                            ? SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: bento.red,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.notifications_off_rounded,
+                                size: 17,
+                              ),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Stop Remote Ring'),
+                        ),
+                      )
+                    : OutlinedButton.icon(
+                        onPressed: ringingPeer ? null : onRingPeer,
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: bento.amber.withValues(alpha: 0.14),
+                          foregroundColor: bento.amber,
+                          side: BorderSide(
+                            color: bento.amber.withValues(alpha: 0.48),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 11,
+                          ),
+                        ),
+                        icon: ringingPeer
+                            ? SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: bento.amber,
+                                ),
+                              )
+                            : const Icon(Icons.ring_volume_rounded, size: 17),
+                        label: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Find Device'),
+                        ),
+                      ),
               ),
               const Gap(8),
               Expanded(
@@ -1523,5 +1602,89 @@ class _GlowingStatusPill extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Crisp dual-smartphone icon representing phone-to-phone pairing.
+class _PairedPhonesIcon extends StatelessWidget {
+  final Color color;
+  final Color dotColor;
+  final double size;
+
+  const _PairedPhonesIcon({
+    required this.color,
+    required this.dotColor,
+    this.size = 22,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: CustomPaint(
+        size: Size.square(size),
+        painter: _PairedPhonesPainter(color: color, dotColor: dotColor),
+      ),
+    );
+  }
+}
+
+class _PairedPhonesPainter extends CustomPainter {
+  final Color color;
+  final Color dotColor;
+
+  const _PairedPhonesPainter({required this.color, required this.dotColor});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
+
+    final fill = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+
+    // Left phone outline
+    final leftRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(w * 0.05, h * 0.14, w * 0.38, h * 0.72),
+      Radius.circular(w * 0.09),
+    );
+    canvas.drawRRect(leftRect, stroke);
+    canvas.drawLine(
+      Offset(w * 0.18, h * 0.74),
+      Offset(w * 0.30, h * 0.74),
+      stroke,
+    );
+
+    // Right phone outline
+    final rightRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(w * 0.57, h * 0.14, w * 0.38, h * 0.72),
+      Radius.circular(w * 0.09),
+    );
+    canvas.drawRRect(rightRect, stroke);
+    canvas.drawLine(
+      Offset(w * 0.70, h * 0.74),
+      Offset(w * 0.82, h * 0.74),
+      stroke,
+    );
+
+    // Subtle sync dots between the two phones
+    final dotPaint = Paint()
+      ..color = dotColor
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+    canvas.drawCircle(Offset(w * 0.50, h * 0.42), w * 0.042, dotPaint);
+    canvas.drawCircle(Offset(w * 0.50, h * 0.58), w * 0.032, fill);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PairedPhonesPainter oldDelegate) {
+    return oldDelegate.color != color || oldDelegate.dotColor != dotColor;
   }
 }

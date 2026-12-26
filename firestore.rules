@@ -29,6 +29,8 @@ rules_version = '2';
 //   - refreshRequestedBy: string (optional, == request.auth.uid when updated, 1..128 chars)
 //   - ringRequestedAt: timestamp (optional, == request.time when updated)
 //   - ringRequestedBy: string (optional, == request.auth.uid when updated, 1..128 chars)
+//   - ringStopRequestedAt: timestamp (optional, == request.time when updated)
+//   - ringStopRequestedBy: string (optional, == request.auth.uid when updated, 1..128 chars)
 //
 // ---------------------------------------------------------------
 // Subcollection: pairs/{pairId}/devices/{deviceId}
@@ -182,7 +184,9 @@ service cloud.firestore {
                'refreshRequestedAt',
                'refreshRequestedBy',
                'ringRequestedAt',
-               'ringRequestedBy'
+               'ringRequestedBy',
+               'ringStopRequestedAt',
+               'ringStopRequestedBy'
              ]) &&
              hasRequiredFields(['pairId', 'createdBy', 'memberIds', 'createdAt', 'active']) &&
              isBoundedString(data.pairId, 1, 128) &&
@@ -197,7 +201,9 @@ service cloud.firestore {
              (!('refreshRequestedAt' in data) || data.refreshRequestedAt is timestamp) &&
              (!('refreshRequestedBy' in data) || isBoundedString(data.refreshRequestedBy, 1, 128)) &&
              (!('ringRequestedAt' in data) || data.ringRequestedAt is timestamp) &&
-             (!('ringRequestedBy' in data) || isBoundedString(data.ringRequestedBy, 1, 128));
+             (!('ringRequestedBy' in data) || isBoundedString(data.ringRequestedBy, 1, 128)) &&
+             (!('ringStopRequestedAt' in data) || data.ringStopRequestedAt is timestamp) &&
+             (!('ringStopRequestedBy' in data) || isBoundedString(data.ringStopRequestedBy, 1, 128));
     }
 
     function isValidDevice(deviceId) {
@@ -324,6 +330,15 @@ service cloud.firestore {
                request.resource.data.ringRequestedBy == request.auth.uid;
       }
 
+      function isRingStopRequestUpdate() {
+        return request.auth.uid in resource.data.memberIds &&
+               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ringStopRequestedAt', 'ringStopRequestedBy']) &&
+               'ringStopRequestedAt' in request.resource.data &&
+               'ringStopRequestedBy' in request.resource.data &&
+               request.resource.data.ringStopRequestedAt == request.time &&
+               request.resource.data.ringStopRequestedBy == request.auth.uid;
+      }
+
       // Members can read their own pair document; listing pairs is strictly forbidden.
       allow get: if isAuthenticated() &&
                     resource != null &&
@@ -339,13 +354,13 @@ service cloud.firestore {
                        request.resource.data.createdAt == request.time &&
                        request.resource.data.active == true;
 
-      // Only 4 strict state transitions are permitted on a pair document.
+      // Only 5 strict state transitions are permitted on a pair document.
       allow update: if isAuthenticated() &&
                        isValidPair(pairId) &&
                        areImmutableFieldsUnchanged(['pairId', 'createdBy', 'createdAt', 'active']) &&
                        (isJoinPairUpdate() ||
                         (areImmutableFieldsUnchanged(['joinInviteCode']) &&
-                         (isLeavePairUpdate() || isRefreshRequestUpdate() || isRingRequestUpdate())));
+                         (isLeavePairUpdate() || isRefreshRequestUpdate() || isRingRequestUpdate() || isRingStopRequestUpdate())));
 
       // Pair documents cannot be deleted directly by clients.
       allow delete: if false;
