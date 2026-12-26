@@ -15,7 +15,6 @@ class AppIconWidget extends ConsumerStatefulWidget {
     this.size = 40,
   });
 
-  /// Clears cached icons if the app list is refreshed.
   static void clearCache() => _AppIconWidgetState._iconCache.clear();
 
   @override
@@ -82,28 +81,29 @@ class _AppIconWidgetState extends ConsumerState<AppIconWidget> {
           height: size,
           fit: BoxFit.cover,
           gaplessPlayback: true,
-          errorBuilder: (_, _, _) => _fallbackIcon(size),
+          errorBuilder: (_, _, _) => _fallbackIcon(context, size),
         ),
       );
     }
 
-    return _fallbackIcon(size);
+    return _fallbackIcon(context, size);
   }
 
-  Widget _fallbackIcon(double size) {
+  Widget _fallbackIcon(BuildContext context, double size) {
+    final bento = context.bento;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: AppTheme.blue.withValues(alpha: 0.14),
+        color: bento.blue.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(size * 0.28),
         border: Border.all(
-          color: AppTheme.blue.withValues(alpha: 0.3),
+          color: bento.blue.withValues(alpha: 0.28),
         ),
       ),
       child: Icon(
         Icons.notifications_none_rounded,
-        color: AppTheme.blueBright,
+        color: bento.blueBright,
         size: size * 0.54,
       ),
     );

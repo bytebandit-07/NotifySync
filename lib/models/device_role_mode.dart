@@ -105,3 +105,22 @@ extension AppLockTimeoutX on AppLockTimeout {
     }
   }
 }
+
+enum AppThemeMode {
+  dark,
+  light,
+  system,
+}
+
+extension AppThemeModeX on AppThemeMode {
+  String get label {
+    switch (this) {
+      case AppThemeMode.dark:
+        return 'Dark';
+      case AppThemeMode.light:
+        return 'Light';
+      case AppThemeMode.system:
+        return 'System';
+    }
+  }
+}

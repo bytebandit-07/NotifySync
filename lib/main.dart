@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:notify_sync/core/theme/app_theme.dart';
 import 'package:notify_sync/core/widgets/app_lock_gate.dart';
+import 'package:notify_sync/core/widgets/kinetic_splash_screen.dart';
 import 'package:notify_sync/core/widgets/notify_sync_logo.dart';
 import 'package:notify_sync/features/dashboard/home_shell.dart';
 import 'package:notify_sync/features/pairing/pairing_screen.dart';
+import 'package:notify_sync/models/device_role_mode.dart';
 import 'package:notify_sync/services/app_providers.dart';
 import 'package:notify_sync/services/background_service.dart';
 
@@ -33,85 +35,88 @@ Future<void> main() async {
   runApp(const ProviderScope(child: NotifySyncApp()));
 }
 
-class NotifySyncApp extends ConsumerWidget {
+class NotifySyncApp extends ConsumerStatefulWidget {
   const NotifySyncApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NotifySyncApp> createState() => _NotifySyncAppState();
+}
+
+class _NotifySyncAppState extends ConsumerState<NotifySyncApp> {
+  bool _showSplash = true;
+
+  ThemeMode _toFlutterThemeMode(AppThemeMode mode) {
+    switch (mode) {
+      case AppThemeMode.dark:
+        return ThemeMode.dark;
+      case AppThemeMode.light:
+        return ThemeMode.light;
+      case AppThemeMode.system:
+        return ThemeMode.system;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final pairSessionAsync = ref.watch(pairSessionProvider);
+    final appThemeMode = ref.watch(
+      appSettingsProvider.select((s) => s.themeMode),
+    );
 
     return MaterialApp(
       title: 'NotifySync',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
-      builder: (context, child) => AppLockGate(
-        child: child ?? const SizedBox.shrink(),
+      theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: _toFlutterThemeMode(appThemeMode),
+      builder: (context, child) => Stack(
+        children: [
+          AppLockGate(child: child ?? const SizedBox.shrink()),
+          if (_showSplash)
+            Positioned.fill(
+              child: KineticSplashScreen(
+                onCompleted: () {
+                  if (mounted) setState(() => _showSplash = false);
+                },
+              ),
+            ),
+        ],
       ),
       home: pairSessionAsync.when(
         data: (session) =>
             session == null ? const PairingScreen() : const HomeShell(),
-        loading: () => const _SplashScreen(),
+        loading: () => const _MinimalLoadingScreen(),
         error: (_, _) => const PairingScreen(),
       ),
     );
   }
 }
 
-class _SplashScreen extends StatelessWidget {
-  const _SplashScreen();
+class _MinimalLoadingScreen extends StatelessWidget {
+  const _MinimalLoadingScreen();
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     return Scaffold(
-      backgroundColor: AppTheme.bg,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0, -0.15),
-                  radius: 0.75,
-                  colors: [
-                    AppTheme.blue.withValues(alpha: 0.16),
-                    AppTheme.bg.withValues(alpha: 0),
-                  ],
-                ),
+      backgroundColor: bento.bg,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const NotifySyncLogo(size: 72, showBadge: false),
+            const SizedBox(height: 16),
+            Text(
+              'NOTIFYSYNC',
+              style: TextStyle(
+                color: bento.logoColor,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 3.6,
               ),
             ),
-          ),
-          Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const NotifySyncLogo(
-                  size: 80,
-                  showBadge: true,
-                  badgeRadius: 24,
-                ),
-                const SizedBox(height: 18),
-                const Text(
-                  'NotifySync',
-                  style: TextStyle(
-                    color: AppTheme.textPrimary,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    color: AppTheme.blueBright.withValues(alpha: 0.9),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

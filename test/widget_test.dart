@@ -6,13 +6,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:notify_sync/core/theme/app_theme.dart';
 import 'package:notify_sync/core/widgets/animated_battery_meter.dart';
+import 'package:notify_sync/core/widgets/kinetic_splash_screen.dart';
 import 'package:notify_sync/core/widgets/notify_sync_logo.dart';
 import 'package:notify_sync/features/dashboard/home_shell.dart';
 import 'package:notify_sync/features/pairing/pairing_screen.dart';
 import 'package:notify_sync/main.dart';
+import 'package:notify_sync/models/device_role_mode.dart';
 import 'package:notify_sync/models/pair_models.dart';
 import 'package:notify_sync/models/synced_notification.dart';
 import 'package:notify_sync/services/app_providers.dart';
+import 'package:notify_sync/services/settings_repository.dart';
 
 void main() {
   late Directory tempDir;
@@ -107,6 +110,9 @@ void main() {
       ),
     );
     await tester.pump();
+    // Complete cold-start KineticSplashScreen (1400ms).
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 1500));
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.byType(HomeShell), findsOneWidget);
@@ -194,5 +200,71 @@ void main() {
     expect(find.byType(AnimatedBatteryMeter), findsNWidgets(4));
     expect(find.byIcon(Icons.bolt_rounded), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('KineticSplashScreen renders wordmark and invokes onCompleted',
+      (WidgetTester tester) async {
+    var completed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: KineticSplashScreen(
+          onCompleted: () => completed = true,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('NOTIFYSYNC'), findsOneWidget);
+    expect(completed, isFalse);
+
+    // Advance past hold (560ms) + split + fade (1400ms total).
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(completed, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('AppTheme.lightTheme renders HomeShell cleanly',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pairSessionProvider
+              .overrideWith((ref) => Stream.value(sampleSession)),
+          peerDeviceProvider.overrideWith((ref) => Stream.value(samplePeer)),
+          notificationFeedProvider
+              .overrideWith((ref) => Stream.value([sampleNotification])),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const HomeShell(),
+        ),
+      ),
+    );
+    await tester.pump();
+    // Complete cold-start KineticSplashScreen (1400ms).
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.byType(HomeShell), findsOneWidget);
+    expect(find.text('Huawei Nova'), findsWidgets);
+    expect(find.text('82%'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('AppThemeMode persists cleanly in SettingsRepository', () async {
+    final repo = SettingsRepository();
+    final defaults = await repo.load();
+    expect(defaults.themeMode, AppThemeMode.dark);
+
+    await repo.save(defaults.copyWith(themeMode: AppThemeMode.light));
+    final loadedLight = await repo.load();
+    expect(loadedLight.themeMode, AppThemeMode.light);
+
+    await repo.save(loadedLight.copyWith(themeMode: AppThemeMode.system));
+    final loadedSystem = await repo.load();
+    expect(loadedSystem.themeMode, AppThemeMode.system);
+    expect(AppThemeMode.system.label, 'System');
   });
 }

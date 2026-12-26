@@ -29,6 +29,7 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
   }
 
   Future<void> _showClearHistoryDialog() async {
+    final bento = context.bento;
     final messenger = ScaffoldMessenger.of(context);
     final choice = await showDialog<String>(
       context: context,
@@ -48,7 +49,7 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.red,
+              backgroundColor: bento.red,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(ctx, 'cloud'),
@@ -97,57 +98,43 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final feedAsync = ref.watch(notificationFeedProvider);
 
     return Scaffold(
-      backgroundColor: AppTheme.bg,
+      backgroundColor: bento.bg,
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
-            // Obsidian Feed Header
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Row(
                 children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Notifications',
-                          style: TextStyle(
-                            color: AppTheme.textPrimary,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        Gap(2),
-                        Text(
-                          'SYNCED ACTIVITY',
-                          style: TextStyle(
-                            color: AppTheme.blueBright,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                      ],
+                  Expanded(
+                    child: Text(
+                      'Notifications',
+                      style: TextStyle(
+                        color: bento.textPrimary,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
                     ),
                   ),
                   Container(
                     decoration: BoxDecoration(
-                      color: AppTheme.cardAlt,
+                      color: bento.card,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppTheme.border),
+                      border: Border.all(color: bento.border),
+                      boxShadow: bento.cardShadows,
                     ),
                     child: IconButton(
                       tooltip: 'Clear History',
                       onPressed: _showClearHistoryDialog,
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.delete_outline_rounded,
-                        color: AppTheme.textSecondary,
+                        color: bento.textSecondary,
                         size: 20,
                       ),
                     ),
@@ -156,7 +143,6 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
               ),
             ),
 
-            // Search bar
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: TextField(
@@ -178,7 +164,6 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
               ),
             ),
 
-            // Glowing Filter Pills
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -187,21 +172,21 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
                   _GlowFilterPill(
                     label: 'All',
                     selected: _filter == _FeedFilter.all,
-                    accent: AppTheme.purpleSoft,
+                    accent: bento.purple,
                     onTap: () => setState(() => _filter = _FeedFilter.all),
                   ),
                   const Gap(8),
                   _GlowFilterPill(
                     label: 'From Peer',
                     selected: _filter == _FeedFilter.fromPeer,
-                    accent: AppTheme.blue,
+                    accent: bento.blue,
                     onTap: () => setState(() => _filter = _FeedFilter.fromPeer),
                   ),
                   const Gap(8),
                   _GlowFilterPill(
                     label: 'Sent by Me',
                     selected: _filter == _FeedFilter.sentByMe,
-                    accent: AppTheme.green,
+                    accent: bento.green,
                     onTap: () => setState(() => _filter = _FeedFilter.sentByMe),
                   ),
                 ],
@@ -214,8 +199,8 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
                 data: (allItems) {
                   final filtered = _applyFilters(allItems);
                   return RefreshIndicator(
-                    color: AppTheme.blueBright,
-                    backgroundColor: AppTheme.cardAlt,
+                    color: bento.blueBright,
+                    backgroundColor: bento.cardAlt,
                     onRefresh: () async {
                       await ref.read(syncEngineProvider).runRetentionCleanup();
                       ref.invalidate(notificationFeedProvider);
@@ -229,7 +214,7 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
                               Icon(
                                 Icons.notifications_none_rounded,
                                 size: 54,
-                                color: AppTheme.textSecondary
+                                color: bento.textSecondary
                                     .withValues(alpha: 0.45),
                               ),
                               const Gap(12),
@@ -238,8 +223,8 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
                                     ? 'No synced notifications yet'
                                     : 'No notifications match your filter',
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: AppTheme.textSecondary,
+                                style: TextStyle(
+                                  color: bento.textSecondary,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w500,
                                 ),
@@ -262,7 +247,7 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
                     child: Text(
                       'Failed to load notifications: $err',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: AppTheme.textSecondary),
+                      style: TextStyle(color: bento.textSecondary),
                     ),
                   ),
                 ),
@@ -290,6 +275,7 @@ class _GlowFilterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -299,19 +285,21 @@ class _GlowFilterPill extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
             color: selected
-                ? accent.withValues(alpha: 0.16)
-                : AppTheme.card,
+                ? accent.withValues(alpha: bento.isDark ? 0.18 : 0.12)
+                : bento.card,
             borderRadius: BorderRadius.circular(11),
             border: Border.all(
               color: selected
                   ? accent.withValues(alpha: 0.65)
-                  : AppTheme.border,
+                  : bento.border,
             ),
           ),
           child: Text(
             label,
             style: TextStyle(
-              color: selected ? AppTheme.textPrimary : AppTheme.textSecondary,
+              color: selected
+                  ? (bento.isDark ? bento.textPrimary : accent)
+                  : bento.textSecondary,
               fontSize: 12,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             ),
@@ -329,6 +317,7 @@ class _NotificationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final localTime = item.timestamp.toLocal();
     final now = DateTime.now();
     final isToday = localTime.year == now.year &&
@@ -338,7 +327,7 @@ class _NotificationCard extends StatelessWidget {
         ? DateFormat('HH:mm').format(localTime)
         : DateFormat('MMM d, HH:mm').format(localTime);
 
-    final badgeColor = item.isIncoming ? AppTheme.blueBright : AppTheme.green;
+    final badgeColor = item.isIncoming ? bento.blueBright : bento.green;
 
     return BentoCard(
       borderRadius: 18,
@@ -357,8 +346,8 @@ class _NotificationCard extends StatelessWidget {
                     Flexible(
                       child: Text(
                         item.appName.isEmpty ? item.packageName : item.appName,
-                        style: const TextStyle(
-                          color: AppTheme.textSecondary,
+                        style: TextStyle(
+                          color: bento.textSecondary,
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
                         ),
@@ -411,8 +400,8 @@ class _NotificationCard extends StatelessWidget {
                     const Spacer(),
                     Text(
                       formattedTime,
-                      style: const TextStyle(
-                        color: AppTheme.dim,
+                      style: TextStyle(
+                        color: bento.dim,
                         fontSize: 10.5,
                         fontWeight: FontWeight.w600,
                       ),
@@ -423,8 +412,8 @@ class _NotificationCard extends StatelessWidget {
                   const Gap(6),
                   Text(
                     item.title,
-                    style: const TextStyle(
-                      color: AppTheme.textPrimary,
+                    style: TextStyle(
+                      color: bento.textPrimary,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
                     ),
@@ -434,8 +423,8 @@ class _NotificationCard extends StatelessWidget {
                   const Gap(3),
                   Text(
                     item.content,
-                    style: const TextStyle(
-                      color: AppTheme.textSecondary,
+                    style: TextStyle(
+                      color: bento.textSecondary,
                       fontSize: 12.5,
                       height: 1.35,
                     ),

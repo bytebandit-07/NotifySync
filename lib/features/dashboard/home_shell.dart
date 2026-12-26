@@ -50,6 +50,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     ref.listen<AsyncValue<PairedDeviceInfo?>>(peerDeviceProvider, (_, next) {
       final peer = next.valueOrNull;
       if (peer != null) {
@@ -62,7 +63,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
     return Scaffold(
       extendBody: true,
-      backgroundColor: AppTheme.bg,
+      backgroundColor: bento.bg,
       body: IndexedStack(
         index: _currentIndex,
         children: [
@@ -90,17 +91,20 @@ class _FloatingBentoNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final bottomInset = MediaQuery.of(context).padding.bottom;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 0, 16, bottomInset > 0 ? bottomInset : 12),
       child: Container(
         decoration: BoxDecoration(
-          color: AppTheme.card.withValues(alpha: 0.96),
+          color: bento.card.withValues(alpha: bento.isDark ? 0.96 : 0.98),
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: AppTheme.border, width: 1),
+          border: Border.all(color: bento.border, width: 1),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.55),
+              color: bento.isDark
+                  ? Colors.black.withValues(alpha: 0.55)
+                  : const Color(0xFF0F172A).withValues(alpha: 0.08),
               blurRadius: 24,
               offset: const Offset(0, 8),
             ),
@@ -114,14 +118,14 @@ class _FloatingBentoNavBar extends StatelessWidget {
             height: 64,
             labelTextStyle: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.selected)) {
-                return const TextStyle(
-                  color: AppTheme.textPrimary,
+                return TextStyle(
+                  color: bento.textPrimary,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                 );
               }
-              return const TextStyle(
-                color: AppTheme.textSecondary,
+              return TextStyle(
+                color: bento.textSecondary,
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
               );
@@ -131,16 +135,16 @@ class _FloatingBentoNavBar extends StatelessWidget {
             selectedIndex: currentIndex,
             onDestinationSelected: onSelect,
             elevation: 0,
-            destinations: const [
+            destinations: [
               NavigationDestination(
                 icon: _NavGlowIcon(
                   icon: Icons.home_outlined,
-                  accent: AppTheme.green,
+                  accent: bento.green,
                   active: false,
                 ),
                 selectedIcon: _NavGlowIcon(
                   icon: Icons.home_rounded,
-                  accent: AppTheme.green,
+                  accent: bento.green,
                   active: true,
                 ),
                 label: 'Home',
@@ -148,12 +152,12 @@ class _FloatingBentoNavBar extends StatelessWidget {
               NavigationDestination(
                 icon: _NavGlowIcon(
                   icon: Icons.notifications_none_rounded,
-                  accent: AppTheme.blue,
+                  accent: bento.blue,
                   active: false,
                 ),
                 selectedIcon: _NavGlowIcon(
                   icon: Icons.notifications_rounded,
-                  accent: AppTheme.blue,
+                  accent: bento.blue,
                   active: true,
                 ),
                 label: 'Feed',
@@ -161,12 +165,12 @@ class _FloatingBentoNavBar extends StatelessWidget {
               NavigationDestination(
                 icon: _NavGlowIcon(
                   icon: Icons.settings_outlined,
-                  accent: AppTheme.pink,
+                  accent: bento.pink,
                   active: false,
                 ),
                 selectedIcon: _NavGlowIcon(
                   icon: Icons.settings_rounded,
-                  accent: AppTheme.pink,
+                  accent: bento.pink,
                   active: true,
                 ),
                 label: 'Settings',
@@ -192,6 +196,7 @@ class _NavGlowIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -206,7 +211,7 @@ class _NavGlowIcon extends StatelessWidget {
             boxShadow: active
                 ? [
                     BoxShadow(
-                      color: accent.withValues(alpha: 0.85),
+                      color: accent.withValues(alpha: 0.85 * bento.glowMult),
                       blurRadius: 8,
                     ),
                   ]
@@ -216,7 +221,7 @@ class _NavGlowIcon extends StatelessWidget {
         Icon(
           icon,
           size: 22,
-          color: active ? accent : AppTheme.textSecondary,
+          color: active ? accent : bento.textSecondary,
         ),
       ],
     );

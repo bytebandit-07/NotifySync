@@ -128,6 +128,7 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final settings = ref.watch(appSettingsProvider);
     final controller = ref.read(appSettingsProvider.notifier);
     final allowedSet = settings.allowedPackages.toSet();
@@ -145,16 +146,20 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: AppTheme.bg,
+      backgroundColor: bento.bg,
       appBar: AppBar(
-        title: const Column(
+        backgroundColor: bento.bg,
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Synced Apps'),
+            Text(
+              'Synced Apps',
+              style: TextStyle(color: bento.textPrimary),
+            ),
             Text(
               'TARGET FILTER',
               style: TextStyle(
-                color: AppTheme.green,
+                color: bento.green,
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.8,
@@ -175,15 +180,13 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
       ),
       body: Column(
         children: [
-          // Allow All Hero Bento Card
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: BentoCard(
-              color: const Color(0xFF141A26),
               borderColor: settings.allowAllApps
-                  ? AppTheme.blue.withValues(alpha: 0.55)
-                  : AppTheme.border,
-              glowColor: AppTheme.blue,
+                  ? bento.blue.withValues(alpha: 0.55)
+                  : bento.border,
+              glowColor: bento.blue,
               glowAlignment: Alignment.topRight,
               glowOpacity: settings.allowAllApps ? 0.28 : 0.14,
               padding: EdgeInsets.zero,
@@ -191,21 +194,25 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
                 value: settings.allowAllApps,
                 onChanged: (value) => controller.setAllowAllApps(value),
                 secondary: Container(
-                  width: 38,
-                  height: 38,
+                  width: 36,
+                  height: 36,
                   decoration: BoxDecoration(
-                    color: AppTheme.blue.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(11),
+                    color: bento.blue.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: bento.blue.withValues(alpha: 0.28),
+                    ),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.apps_rounded,
-                    color: AppTheme.blueBright,
-                    size: 20,
+                    color: bento.blueBright,
+                    size: 19,
                   ),
                 ),
-                title: const Text(
+                title: Text(
                   'Allow All Apps',
                   style: TextStyle(
+                    color: bento.textPrimary,
                     fontWeight: FontWeight.w700,
                     fontSize: 15,
                   ),
@@ -214,8 +221,8 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
                   settings.allowAllApps
                       ? 'Notifications from all apps will be synced'
                       : '${allowedSet.length} of ${_apps.length} installed apps selected',
-                  style: const TextStyle(
-                    color: AppTheme.textSecondary,
+                  style: TextStyle(
+                    color: bento.textSecondary,
                     fontSize: 11.5,
                   ),
                 ),
@@ -223,7 +230,6 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
             ),
           ),
 
-          // Quick Presets
           SizedBox(
             height: 38,
             child: ListView.separated(
@@ -250,22 +256,20 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
                       ),
                       decoration: BoxDecoration(
                         color: active
-                            ? AppTheme.green.withValues(alpha: 0.15)
-                            : AppTheme.card,
+                            ? bento.green.withValues(alpha: 0.14)
+                            : bento.card,
                         borderRadius: BorderRadius.circular(11),
                         border: Border.all(
                           color: active
-                              ? AppTheme.green.withValues(alpha: 0.55)
-                              : AppTheme.border,
+                              ? bento.green.withValues(alpha: 0.55)
+                              : bento.border,
                         ),
                       ),
                       child: Center(
                         child: Text(
                           preset.label,
                           style: TextStyle(
-                            color: active
-                                ? AppTheme.green
-                                : AppTheme.textSecondary,
+                            color: active ? bento.green : bento.textSecondary,
                             fontSize: 11.5,
                             fontWeight:
                                 active ? FontWeight.w700 : FontWeight.w500,
@@ -280,7 +284,6 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
           ),
           const Gap(12),
 
-          // Search bar + System toggle
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
@@ -316,13 +319,13 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       decoration: BoxDecoration(
                         color: _showSystemApps
-                            ? AppTheme.blue.withValues(alpha: 0.18)
-                            : AppTheme.card,
+                            ? bento.blue.withValues(alpha: 0.16)
+                            : bento.card,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: _showSystemApps
-                              ? AppTheme.blue.withValues(alpha: 0.65)
-                              : AppTheme.border,
+                              ? bento.blue.withValues(alpha: 0.65)
+                              : bento.border,
                         ),
                       ),
                       child: Center(
@@ -330,8 +333,8 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
                           'System',
                           style: TextStyle(
                             color: _showSystemApps
-                                ? AppTheme.blueBright
-                                : AppTheme.textSecondary,
+                                ? bento.blueBright
+                                : bento.textSecondary,
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
@@ -358,9 +361,7 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
                               Text(
                                 _error!,
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: AppTheme.textSecondary,
-                                ),
+                                style: TextStyle(color: bento.textSecondary),
                               ),
                               const Gap(12),
                               OutlinedButton.icon(
@@ -373,10 +374,10 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
                         ),
                       )
                     : filtered.isEmpty
-                        ? const Center(
+                        ? Center(
                             child: Text(
                               'No matching apps found',
-                              style: TextStyle(color: AppTheme.textSecondary),
+                              style: TextStyle(color: bento.textSecondary),
                             ),
                           )
                         : Padding(
@@ -389,20 +390,24 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
                                     (states) => states
                                             .contains(WidgetState.selected)
                                         ? Colors.white
-                                        : const Color(0xFF5B6475),
+                                        : (bento.isDark
+                                            ? const Color(0xFF647084)
+                                            : Colors.white),
                                   ),
                                   trackColor: WidgetStateProperty.resolveWith(
                                     (states) => states
                                             .contains(WidgetState.selected)
-                                        ? AppTheme.green
-                                        : AppTheme.borderSoft,
+                                        ? bento.green
+                                        : (bento.isDark
+                                            ? const Color(0xFF1F2430)
+                                            : const Color(0xFFE2E8F0)),
                                   ),
                                   trackOutlineColor:
                                       WidgetStateProperty.resolveWith(
                                     (states) => states
                                             .contains(WidgetState.selected)
-                                        ? AppTheme.green.withValues(alpha: 0.45)
-                                        : const Color(0xFF2E3545),
+                                        ? bento.green.withValues(alpha: 0.45)
+                                        : bento.border,
                                   ),
                                 ),
                                 child: ListView.separated(
@@ -422,15 +427,16 @@ class _AppSelectionScreenState extends ConsumerState<AppSelectionScreen> {
                                       ),
                                       title: Text(
                                         app.appName,
-                                        style: const TextStyle(
+                                        style: TextStyle(
+                                          color: bento.textPrimary,
                                           fontSize: 14,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
                                       subtitle: Text(
                                         app.packageName,
-                                        style: const TextStyle(
-                                          color: AppTheme.textSecondary,
+                                        style: TextStyle(
+                                          color: bento.textSecondary,
                                           fontSize: 10.5,
                                         ),
                                         overflow: TextOverflow.ellipsis,

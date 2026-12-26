@@ -19,6 +19,7 @@ class AppSettingsState {
     required this.appLockEnabled,
     this.appLockTimeout = AppLockTimeout.immediately,
     required this.remotePeerMuted,
+    this.themeMode = AppThemeMode.dark,
   });
 
   final String deviceName;
@@ -35,6 +36,7 @@ class AppSettingsState {
   final bool appLockEnabled;
   final AppLockTimeout appLockTimeout;
   final bool remotePeerMuted;
+  final AppThemeMode themeMode;
 
   factory AppSettingsState.defaults() {
     return const AppSettingsState(
@@ -52,6 +54,7 @@ class AppSettingsState {
       appLockEnabled: false,
       appLockTimeout: AppLockTimeout.immediately,
       remotePeerMuted: false,
+      themeMode: AppThemeMode.dark,
     );
   }
 
@@ -71,6 +74,7 @@ class AppSettingsState {
       'appLockEnabled': appLockEnabled,
       'appLockTimeout': appLockTimeout.name,
       'remotePeerMuted': remotePeerMuted,
+      'themeMode': themeMode.name,
     };
   }
 
@@ -90,6 +94,11 @@ class AppSettingsState {
     final lockTimeout = AppLockTimeout.values.firstWhere(
       (t) => t.name == rawTimeout,
       orElse: () => defaults.appLockTimeout,
+    );
+    final rawThemeMode = map['themeMode'] as String?;
+    final themeMode = AppThemeMode.values.firstWhere(
+      (m) => m.name == rawThemeMode,
+      orElse: () => defaults.themeMode,
     );
     final rawAllowed = map['allowedPackages'];
     final allowedPackages = rawAllowed is List
@@ -119,6 +128,7 @@ class AppSettingsState {
       appLockTimeout: lockTimeout,
       remotePeerMuted:
           map['remotePeerMuted'] as bool? ?? defaults.remotePeerMuted,
+      themeMode: themeMode,
     );
   }
 
@@ -137,6 +147,7 @@ class AppSettingsState {
     bool? appLockEnabled,
     AppLockTimeout? appLockTimeout,
     bool? remotePeerMuted,
+    AppThemeMode? themeMode,
   }) {
     return AppSettingsState(
       deviceName: deviceName ?? this.deviceName,
@@ -154,6 +165,7 @@ class AppSettingsState {
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
       appLockTimeout: appLockTimeout ?? this.appLockTimeout,
       remotePeerMuted: remotePeerMuted ?? this.remotePeerMuted,
+      themeMode: themeMode ?? this.themeMode,
     );
   }
 }
@@ -175,6 +187,7 @@ class SettingsRepository {
   static const String _kAppLockEnabled = 'app_lock_enabled';
   static const String _kAppLockTimeout = 'app_lock_timeout';
   static const String _kRemotePeerMuted = 'remote_peer_muted';
+  static const String _kThemeMode = 'theme_mode';
 
   // Pairing metadata keys (shared between UI and background isolate)
   static const String kPairId = 'pair_id';
@@ -222,6 +235,12 @@ class SettingsRepository {
       orElse: () => defaults.appLockTimeout,
     );
 
+    final rawThemeMode = box.get(_kThemeMode) as String?;
+    final themeMode = AppThemeMode.values.firstWhere(
+      (m) => m.name == rawThemeMode,
+      orElse: () => defaults.themeMode,
+    );
+
     final rawAllowed = box.get(_kAllowedPackages);
     final allowedPackages = rawAllowed is List
         ? rawAllowed.map((e) => e.toString()).toList(growable: false)
@@ -251,6 +270,7 @@ class SettingsRepository {
       appLockTimeout: lockTimeout,
       remotePeerMuted:
           box.get(_kRemotePeerMuted) as bool? ?? defaults.remotePeerMuted,
+      themeMode: themeMode,
     );
   }
 
@@ -271,6 +291,7 @@ class SettingsRepository {
       _kAppLockEnabled: state.appLockEnabled,
       _kAppLockTimeout: state.appLockTimeout.name,
       _kRemotePeerMuted: state.remotePeerMuted,
+      _kThemeMode: state.themeMode.name,
     });
   }
 
@@ -435,5 +456,9 @@ class SettingsController extends StateNotifier<AppSettingsState> {
 
   Future<void> setRemotePeerMuted(bool muted) async {
     await _update(state.copyWith(remotePeerMuted: muted));
+  }
+
+  Future<void> setThemeMode(AppThemeMode mode) async {
+    await _update(state.copyWith(themeMode: mode));
   }
 }

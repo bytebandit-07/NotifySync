@@ -25,14 +25,12 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   late final TextEditingController _deviceNameController;
   final TextEditingController _manualCodeController = TextEditingController();
 
-  // Host state
   PairingInvite? _invite;
   bool _isGeneratingInvite = false;
   String? _hostError;
   Timer? _countdownTimer;
   Duration _remaining = Duration.zero;
 
-  // Join state
   MobileScannerController? _scannerController;
   bool _cameraEnabled = false;
   bool _cameraPermissionDenied = false;
@@ -232,63 +230,44 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     return Scaffold(
-      backgroundColor: AppTheme.bg,
+      backgroundColor: bento.bg,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(18, 20, 18, 32),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Brand header with Logo 3
               Row(
                 children: [
                   const NotifySyncLogo(
-                    size: 48,
+                    size: 46,
                     showBadge: true,
-                    badgeRadius: 15,
+                    badgeRadius: 14,
                   ),
                   const Gap(14),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Pair Your Phones',
-                          style: TextStyle(
-                            color: AppTheme.textPrimary,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        const Gap(2),
-                        Text(
-                          _selectedMode == 0
-                              ? 'Sync notifications and status across your devices'
-                              : 'Scan a code or enter it below to connect',
-                          style: TextStyle(
-                            color: _selectedMode == 0
-                                ? AppTheme.green
-                                : AppTheme.cyan,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      'Pair Your Phones',
+                      style: TextStyle(
+                        color: bento.textPrimary,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
                     ),
                   ),
                 ],
               ),
               const Gap(22),
 
-              // Device nickname
-              const Padding(
-                padding: EdgeInsets.only(left: 4, bottom: 8),
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 8),
                 child: Text(
                   "THIS PHONE'S NAME",
                   style: TextStyle(
-                    color: AppTheme.textSecondary,
+                    color: bento.textSecondary,
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.8,
@@ -298,11 +277,11 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               TextField(
                 controller: _deviceNameController,
                 textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: 'e.g. Primary Phone or Work Phone',
                   prefixIcon: Icon(
                     Icons.smartphone_rounded,
-                    color: AppTheme.blueBright,
+                    color: bento.blueBright,
                     size: 20,
                   ),
                 ),
@@ -310,13 +289,12 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               ),
               const Gap(16),
 
-              // Mode switcher (Show Code / Connect)
               Container(
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF11141B),
+                  color: bento.cardInput,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.border),
+                  border: Border.all(color: bento.border),
                 ),
                 child: Row(
                   children: [
@@ -325,7 +303,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                         label: 'Show Code (Host)',
                         icon: Icons.qr_code_2_rounded,
                         selected: _selectedMode == 0,
-                        accent: AppTheme.blue,
+                        accent: bento.blue,
                         onTap: () {
                           if (_isJoining || _isGeneratingInvite) return;
                           if (_cameraEnabled) _disableCameraScanner();
@@ -339,7 +317,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                         label: 'Connect (Join)',
                         icon: Icons.qr_code_scanner_rounded,
                         selected: _selectedMode == 1,
-                        accent: AppTheme.cyan,
+                        accent: bento.cyan,
                         onTap: () {
                           if (_isJoining || _isGeneratingInvite) return;
                           setState(() => _selectedMode = 1);
@@ -354,10 +332,11 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               if (_selectedMode == 0) _buildHostCard() else _buildJoinCard(),
 
               const Gap(16),
-              // Privacy Notice Bento Strip
               BentoCard(
-                color: const Color(0xFF101A15),
-                borderColor: AppTheme.green.withValues(alpha: 0.32),
+                color: bento.isDark
+                    ? const Color(0xFF101A15)
+                    : const Color(0xFFF0FDF4),
+                borderColor: bento.green.withValues(alpha: 0.35),
                 borderRadius: 16,
                 padding: const EdgeInsets.all(14),
                 child: Row(
@@ -366,24 +345,38 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                       width: 28,
                       height: 28,
                       decoration: BoxDecoration(
-                        color: AppTheme.green.withValues(alpha: 0.14),
+                        color: bento.green.withValues(alpha: 0.14),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.lock_outline_rounded,
-                        color: AppTheme.green,
+                        color: bento.green,
                         size: 16,
                       ),
                     ),
                     const Gap(12),
-                    const Expanded(
-                      child: Text(
-                        'Private connection between your paired devices.',
-                        style: TextStyle(
-                          color: AppTheme.textSecondary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Private & Secure Pairing',
+                            style: TextStyle(
+                              color: bento.green,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const Gap(1),
+                          Text(
+                            'Only your two paired phones can read these alerts.',
+                            style: TextStyle(
+                              color: bento.textSecondary,
+                              fontSize: 11.5,
+                              height: 1.3,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -397,32 +390,33 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   }
 
   Widget _buildHostCard() {
+    final bento = context.bento;
     final invite = _invite;
     final isExpired = invite != null && _remaining == Duration.zero;
 
     return BentoCard(
-      glowColor: AppTheme.green,
+      glowColor: bento.green,
       glowAlignment: Alignment.topCenter,
       glowOpacity: 0.12,
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             'Share this code with your other phone',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: AppTheme.textPrimary,
+              color: bento.textPrimary,
               fontSize: 15,
               fontWeight: FontWeight.w700,
             ),
           ),
           const Gap(6),
-          const Text(
+          Text(
             'Open NotifySync → Connect (Join) and scan the QR code or enter the manual code below.',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: AppTheme.textSecondary,
+              color: bento.textSecondary,
               fontSize: 12,
               height: 1.4,
             ),
@@ -435,15 +429,15 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
           ],
 
           if (_isGeneratingInvite) ...[
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 40),
               child: Column(
                 children: [
-                  CircularProgressIndicator(color: AppTheme.blueBright),
-                  Gap(14),
+                  CircularProgressIndicator(color: bento.blueBright),
+                  const Gap(14),
                   Text(
                     'Generating pairing code...',
-                    style: TextStyle(color: AppTheme.textSecondary),
+                    style: TextStyle(color: bento.textSecondary),
                   ),
                 ],
               ),
@@ -455,7 +449,6 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               label: const Text('Generate Pairing Code'),
             ),
           ] else ...[
-            // Signature Icy-White QR Bento Card
             Center(
               child: Opacity(
                 opacity: isExpired ? 0.3 : 1.0,
@@ -468,13 +461,12 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                       colors: [AppTheme.iceTop, AppTheme.iceBot],
                     ),
                     borderRadius: BorderRadius.circular(22),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.white.withValues(alpha: 0.1),
-                        blurRadius: 22,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
+                    border: Border.all(
+                      color: bento.isDark
+                          ? Colors.white.withValues(alpha: 0.4)
+                          : bento.border,
+                    ),
+                    boxShadow: bento.cardShadows,
                   ),
                   child: QrImageView(
                     data: invite.qrPayload,
@@ -495,17 +487,16 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
             ),
             const Gap(14),
 
-            // Amber Expiry Badge
             Center(
               child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                 decoration: BoxDecoration(
-                  color: (isExpired ? AppTheme.red : AppTheme.amber)
+                  color: (isExpired ? bento.red : bento.amber)
                       .withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: (isExpired ? AppTheme.red : AppTheme.amber)
+                    color: (isExpired ? bento.red : bento.amber)
                         .withValues(alpha: 0.48),
                   ),
                 ),
@@ -517,7 +508,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                           ? Icons.timer_off_outlined
                           : Icons.timer_outlined,
                       size: 15,
-                      color: isExpired ? AppTheme.red : AppTheme.amber,
+                      color: isExpired ? bento.red : bento.amber,
                     ),
                     const Gap(6),
                     Text(
@@ -525,7 +516,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                           ? 'Code expired'
                           : 'Expires in ${_formatCountdown(_remaining)}',
                       style: TextStyle(
-                        color: isExpired ? AppTheme.red : AppTheme.amber,
+                        color: isExpired ? bento.red : bento.amber,
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -536,13 +527,12 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
             ),
             const Gap(16),
 
-            // Dark Obsidian Copyable Manual Code Box
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               decoration: BoxDecoration(
-                color: AppTheme.bg,
+                color: bento.cardInput,
                 borderRadius: BorderRadius.circular(15),
-                border: Border.all(color: AppTheme.border),
+                border: Border.all(color: bento.border),
               ),
               child: Row(
                 children: [
@@ -550,10 +540,10 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'MANUAL CODE',
                           style: TextStyle(
-                            color: AppTheme.textSecondary,
+                            color: bento.textSecondary,
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.7,
@@ -562,8 +552,8 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                         const Gap(4),
                         SelectableText(
                           invite.manualCode,
-                          style: const TextStyle(
-                            color: AppTheme.textPrimary,
+                          style: TextStyle(
+                            color: bento.textPrimary,
                             fontSize: 23,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 3,
@@ -575,10 +565,10 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                   OutlinedButton(
                     onPressed: () => _copyCode(invite.manualCode),
                     style: OutlinedButton.styleFrom(
-                      backgroundColor: AppTheme.blue.withValues(alpha: 0.16),
-                      foregroundColor: AppTheme.blueBright,
+                      backgroundColor: bento.blue.withValues(alpha: 0.14),
+                      foregroundColor: bento.blueBright,
                       side: BorderSide(
-                        color: AppTheme.blue.withValues(alpha: 0.5),
+                        color: bento.blue.withValues(alpha: 0.5),
                       ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -604,11 +594,11 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 decoration: BoxDecoration(
-                  color: AppTheme.cardAlt,
+                  color: bento.cardAlt,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.border),
+                  border: Border.all(color: bento.border),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     SizedBox(
@@ -616,15 +606,15 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                       height: 14,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: AppTheme.green,
+                        color: bento.green,
                       ),
                     ),
-                    Gap(10),
+                    const Gap(10),
                     Flexible(
                       child: Text(
                         'Waiting for your other phone to connect...',
                         style: TextStyle(
-                          color: AppTheme.textSecondary,
+                          color: bento.textSecondary,
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                         ),
@@ -648,6 +638,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   }
 
   Widget _buildJoinCard() {
+    final bento = context.bento;
     return BentoCard(
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -658,13 +649,12 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
             const Gap(14),
           ],
 
-          // Viewfinder area with neon-green corner brackets
           Container(
             height: 256,
             decoration: BoxDecoration(
               color: const Color(0xFF0B0D12),
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppTheme.border),
+              border: Border.all(color: bento.border),
             ),
             clipBehavior: Clip.antiAlias,
             child: Stack(
@@ -683,13 +673,13 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                         Icon(
                           Icons.qr_code_scanner_rounded,
                           size: 46,
-                          color: AppTheme.green.withValues(alpha: 0.7),
+                          color: AppTheme.green.withValues(alpha: 0.75),
                         ),
                         const Gap(10),
                         const Text(
                           'Point camera at Host phone QR code',
                           style: TextStyle(
-                            color: AppTheme.textSecondary,
+                            color: Color(0xFF9EA6B2),
                             fontSize: 12,
                           ),
                         ),
@@ -711,7 +701,6 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                     ),
                   ),
 
-                // Neon-green corner bracket overlay
                 IgnorePointer(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
@@ -766,37 +755,37 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
 
           if (_cameraPermissionDenied) ...[
             const Gap(8),
-            const Text(
+            Text(
               'Camera permission was denied. Enable it in Settings or use the manual code below.',
-              style: TextStyle(color: AppTheme.amber, fontSize: 12),
+              style: TextStyle(color: bento.amber, fontSize: 12),
             ),
           ],
 
           const Gap(18),
-          const Row(
+          Row(
             children: [
-              Expanded(child: Divider()),
+              const Expanded(child: Divider()),
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Text(
                   'OR',
                   style: TextStyle(
-                    color: AppTheme.dim,
+                    color: bento.dim,
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.8,
                   ),
                 ),
               ),
-              Expanded(child: Divider()),
+              const Expanded(child: Divider()),
             ],
           ),
           const Gap(16),
 
-          const Text(
+          Text(
             'ENTER MANUAL PAIRING CODE',
             style: TextStyle(
-              color: AppTheme.textSecondary,
+              color: bento.textSecondary,
               fontSize: 10,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.7,
@@ -817,13 +806,13 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
 
           DecoratedBox(
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppTheme.blue, Color(0xFF2563EB)],
+              gradient: LinearGradient(
+                colors: [bento.blue, const Color(0xFF2563EB)],
               ),
               borderRadius: BorderRadius.circular(14),
               boxShadow: [
                 BoxShadow(
-                  color: AppTheme.blue.withValues(alpha: 0.35),
+                  color: bento.blue.withValues(alpha: 0.35 * bento.glowMult),
                   blurRadius: 16,
                   offset: const Offset(0, 4),
                 ),
@@ -871,6 +860,7 @@ class _ModeTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -881,7 +871,7 @@ class _ModeTab extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
           decoration: BoxDecoration(
             color: selected
-                ? accent.withValues(alpha: 0.16)
+                ? accent.withValues(alpha: bento.isDark ? 0.16 : 0.12)
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
@@ -896,7 +886,7 @@ class _ModeTab extends StatelessWidget {
               Icon(
                 icon,
                 size: 16,
-                color: selected ? accent : AppTheme.textSecondary,
+                color: selected ? accent : bento.textSecondary,
               ),
               const Gap(6),
               Flexible(
@@ -906,8 +896,8 @@ class _ModeTab extends StatelessWidget {
                     label,
                     style: TextStyle(
                       color: selected
-                          ? AppTheme.textPrimary
-                          : AppTheme.textSecondary,
+                          ? (bento.isDark ? bento.textPrimary : accent)
+                          : bento.textSecondary,
                       fontSize: 12,
                       fontWeight:
                           selected ? FontWeight.w700 : FontWeight.w500,
@@ -934,7 +924,7 @@ class _ScannerBracketsPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final len = 24.0;
+    const len = 24.0;
     final paint = Paint()
       ..color = color
       ..strokeWidth = 3.5
@@ -944,16 +934,12 @@ class _ScannerBracketsPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // Top-left
-    canvas.drawLine(const Offset(0, 0), Offset(len, 0), paint);
-    canvas.drawLine(const Offset(0, 0), Offset(0, len), paint);
-    // Top-right
+    canvas.drawLine(const Offset(0, 0), const Offset(len, 0), paint);
+    canvas.drawLine(const Offset(0, 0), const Offset(0, len), paint);
     canvas.drawLine(Offset(w - len, 0), Offset(w, 0), paint);
     canvas.drawLine(Offset(w, 0), Offset(w, len), paint);
-    // Bottom-left
     canvas.drawLine(Offset(0, h), Offset(len, h), paint);
     canvas.drawLine(Offset(0, h - len), Offset(0, h), paint);
-    // Bottom-right
     canvas.drawLine(Offset(w - len, h), Offset(w, h), paint);
     canvas.drawLine(Offset(w, h - len), Offset(w, h), paint);
 
@@ -982,28 +968,22 @@ class _ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppTheme.red.withValues(alpha: 0.14),
+        color: bento.red.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.red.withValues(alpha: 0.4)),
+        border: Border.all(color: bento.red.withValues(alpha: 0.4)),
       ),
       child: Row(
         children: [
-          const Icon(
-            Icons.error_outline_rounded,
-            color: AppTheme.redSoft,
-            size: 18,
-          ),
+          Icon(Icons.error_outline_rounded, color: bento.red, size: 18),
           const Gap(10),
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(
-                color: AppTheme.textPrimary,
-                fontSize: 12.5,
-              ),
+              style: TextStyle(color: bento.textPrimary, fontSize: 12.5),
             ),
           ),
         ],

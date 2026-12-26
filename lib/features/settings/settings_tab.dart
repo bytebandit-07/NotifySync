@@ -93,9 +93,10 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   }
 
   Future<void> _pickAppLockTimeout(AppLockTimeout current) async {
+    final bento = context.bento;
     final selected = await showModalBottomSheet<AppLockTimeout>(
       context: context,
-      backgroundColor: AppTheme.card,
+      backgroundColor: bento.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -104,12 +105,12 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
               child: Text(
                 'Lock After',
                 style: TextStyle(
-                  color: AppTheme.textPrimary,
+                  color: bento.textPrimary,
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
                 ),
@@ -119,10 +120,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
               ListTile(
                 title: Text(timeout.label),
                 trailing: timeout == current
-                    ? const Icon(
-                        Icons.check_rounded,
-                        color: AppTheme.blueBright,
-                      )
+                    ? Icon(Icons.check_rounded, color: bento.blueBright)
                     : null,
                 onTap: () => Navigator.pop(ctx, timeout),
               ),
@@ -136,9 +134,10 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   }
 
   Future<void> _pickRetentionPolicy(RetentionPolicy current) async {
+    final bento = context.bento;
     final selected = await showModalBottomSheet<RetentionPolicy>(
       context: context,
-      backgroundColor: AppTheme.card,
+      backgroundColor: bento.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -147,12 +146,12 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
               child: Text(
                 'Auto-Cleanup Retention',
                 style: TextStyle(
-                  color: AppTheme.textPrimary,
+                  color: bento.textPrimary,
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
                 ),
@@ -162,10 +161,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
               ListTile(
                 title: Text(policy.label),
                 trailing: policy == current
-                    ? const Icon(
-                        Icons.check_rounded,
-                        color: AppTheme.blueBright,
-                      )
+                    ? Icon(Icons.check_rounded, color: bento.blueBright)
                     : null,
                 onTap: () => Navigator.pop(ctx, policy),
               ),
@@ -180,6 +176,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   }
 
   Future<void> _confirmClearHistory() async {
+    final bento = context.bento;
     final messenger = ScaffoldMessenger.of(context);
     final choice = await showDialog<String>(
       context: context,
@@ -199,7 +196,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.red,
+              backgroundColor: bento.red,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(ctx, 'cloud'),
@@ -265,6 +262,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   }
 
   Future<void> _confirmUnpair() async {
+    final bento = context.bento;
     final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -280,7 +278,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.red,
+              backgroundColor: bento.red,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(ctx, true),
@@ -372,36 +370,37 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final settings = ref.watch(appSettingsProvider);
     final controller = ref.read(appSettingsProvider.notifier);
 
     return Scaffold(
-      backgroundColor: AppTheme.bg,
+      backgroundColor: bento.bg,
       body: SafeArea(
         bottom: false,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
           children: [
-            // Obsidian Settings Header
-            const Padding(
-              padding: EdgeInsets.only(bottom: 18),
+            // Header
+            Padding(
+              padding: const EdgeInsets.only(bottom: 18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'Settings',
                     style: TextStyle(
-                      color: AppTheme.textPrimary,
+                      color: bento.textPrimary,
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.3,
                     ),
                   ),
-                  Gap(2),
+                  const Gap(2),
                   Text(
                     'DEVICE & PRIVACY',
                     style: TextStyle(
-                      color: AppTheme.cyan,
+                      color: bento.cyan,
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.8,
@@ -411,49 +410,108 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
               ),
             ),
 
-            // Device & Apps
+            // Appearance (Dark / Light / System)
+            const _SectionHeader('Appearance'),
+            BentoCard(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      _SettingsIconBadge(
+                        icon: Icons.palette_outlined,
+                        color: bento.purple,
+                      ),
+                      const Gap(12),
+                      Expanded(
+                        child: Text(
+                          'Theme',
+                          style: TextStyle(
+                            color: bento.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Gap(12),
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: bento.cardInput,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: bento.border),
+                    ),
+                    child: Row(
+                      children: [
+                        for (final mode in AppThemeMode.values)
+                          Expanded(
+                            child: _ThemeModeChip(
+                              label: mode.label,
+                              icon: mode == AppThemeMode.dark
+                                  ? Icons.dark_mode_rounded
+                                  : mode == AppThemeMode.light
+                                      ? Icons.light_mode_rounded
+                                      : Icons.brightness_auto_rounded,
+                              selected: settings.themeMode == mode,
+                              onTap: () => controller.setThemeMode(mode),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Gap(20),
+
+            // Device & Sync Filter
             const _SectionHeader('Device & Sync Filter'),
             BentoCard(
               padding: EdgeInsets.zero,
               child: Column(
                 children: [
                   ListTile(
-                    leading: const _IconBadge(
+                    leading: _SettingsIconBadge(
                       icon: Icons.smartphone_rounded,
-                      color: AppTheme.blueBright,
+                      color: bento.blueBright,
                     ),
                     title: const Text(
                       'Device Name',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
                     subtitle: Text(
                       settings.deviceName.isEmpty
                           ? 'My Phone'
                           : settings.deviceName,
-                      style: const TextStyle(
-                        color: AppTheme.textSecondary,
+                      style: TextStyle(
+                        color: bento.textSecondary,
                         fontSize: 12,
                       ),
                     ),
                     trailing: const Icon(Icons.edit_outlined, size: 18),
                     onTap: () => _editDeviceName(settings.deviceName),
                   ),
-                  const Divider(indent: 62, endIndent: 14),
+                  const Divider(indent: 64, endIndent: 14),
                   ListTile(
-                    leading: const _IconBadge(
+                    leading: _SettingsIconBadge(
                       icon: Icons.apps_rounded,
-                      color: AppTheme.green,
+                      color: bento.green,
                     ),
                     title: const Text(
                       'Target App Selection',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
                     subtitle: Text(
                       settings.allowAllApps
                           ? 'All Apps'
                           : '${settings.allowedPackages.length} app${settings.allowedPackages.length == 1 ? '' : 's'} allowed',
-                      style: const TextStyle(
-                        color: AppTheme.textSecondary,
+                      style: TextStyle(
+                        color: bento.textSecondary,
                         fontSize: 12,
                       ),
                     ),
@@ -479,38 +537,40 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
               child: Column(
                 children: [
                   ListTile(
-                    leading: const _IconBadge(
+                    leading: _SettingsIconBadge(
                       icon: Icons.auto_delete_outlined,
-                      color: AppTheme.purpleSoft,
+                      color: bento.purple,
                     ),
                     title: const Text(
                       'Keep History For',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
                     subtitle: Text(
                       settings.retentionPolicy.label,
-                      style: const TextStyle(
-                        color: AppTheme.textSecondary,
+                      style: TextStyle(
+                        color: bento.textSecondary,
                         fontSize: 12,
                       ),
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => _pickRetentionPolicy(settings.retentionPolicy),
                   ),
-                  const Divider(indent: 62, endIndent: 14),
+                  const Divider(indent: 64, endIndent: 14),
                   ListTile(
-                    leading: const _IconBadge(
+                    leading: _SettingsIconBadge(
                       icon: Icons.delete_outline_rounded,
-                      color: AppTheme.redSoft,
+                      color: bento.red,
                     ),
                     title: const Text(
                       'Clear Notification History',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Remove local or cloud history',
                       style: TextStyle(
-                        color: AppTheme.textSecondary,
+                        color: bento.textSecondary,
                         fontSize: 12,
                       ),
                     ),
@@ -528,38 +588,40 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
               child: Column(
                 children: [
                   SwitchListTile(
-                    secondary: const _IconBadge(
+                    secondary: _SettingsIconBadge(
                       icon: Icons.notifications_active_outlined,
-                      color: AppTheme.blueBright,
+                      color: bento.blueBright,
                     ),
                     title: const Text(
                       'Show Status Bar Popups',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Turn off to view synced notifications in the app Feed only',
                       style: TextStyle(
-                        color: AppTheme.textSecondary,
+                        color: bento.textSecondary,
                         fontSize: 11.5,
                       ),
                     ),
                     value: settings.showSystemPopups,
                     onChanged: (v) => controller.setShowSystemPopups(v),
                   ),
-                  const Divider(indent: 62, endIndent: 14),
+                  const Divider(indent: 64, endIndent: 14),
                   SwitchListTile(
-                    secondary: const _IconBadge(
+                    secondary: _SettingsIconBadge(
                       icon: Icons.volume_up_outlined,
-                      color: AppTheme.purple,
+                      color: bento.purple,
                     ),
                     title: const Text(
                       'Popup Sound',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Play a sound when synced alerts arrive',
                       style: TextStyle(
-                        color: AppTheme.textSecondary,
+                        color: bento.textSecondary,
                         fontSize: 11.5,
                       ),
                     ),
@@ -568,20 +630,21 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                         ? (v) => controller.setPopupSound(v)
                         : null,
                   ),
-                  const Divider(indent: 62, endIndent: 14),
+                  const Divider(indent: 64, endIndent: 14),
                   SwitchListTile(
-                    secondary: const _IconBadge(
+                    secondary: _SettingsIconBadge(
                       icon: Icons.visibility_off_outlined,
-                      color: AppTheme.cyan,
+                      color: bento.cyan,
                     ),
                     title: const Text(
                       'Hide Content on Lockscreen',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Only show app name until your phone is unlocked',
                       style: TextStyle(
-                        color: AppTheme.textSecondary,
+                        color: bento.textSecondary,
                         fontSize: 11.5,
                       ),
                     ),
@@ -602,58 +665,61 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
               child: Column(
                 children: [
                   SwitchListTile(
-                    secondary: const _IconBadge(
+                    secondary: _SettingsIconBadge(
                       icon: Icons.battery_alert_outlined,
-                      color: AppTheme.amber,
+                      color: bento.amber,
                     ),
                     title: const Text(
                       'Low Battery Alert (<20%)',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Notify when paired phone battery is low',
                       style: TextStyle(
-                        color: AppTheme.textSecondary,
+                        color: bento.textSecondary,
                         fontSize: 11.5,
                       ),
                     ),
                     value: settings.lowBatteryAlert,
                     onChanged: (v) => controller.setLowBatteryAlert(v),
                   ),
-                  const Divider(indent: 62, endIndent: 14),
+                  const Divider(indent: 64, endIndent: 14),
                   SwitchListTile(
-                    secondary: const _IconBadge(
+                    secondary: _SettingsIconBadge(
                       icon: Icons.battery_charging_full_rounded,
-                      color: AppTheme.green,
+                      color: bento.green,
                     ),
                     title: const Text(
                       'Full Charge Alert (100%)',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Notify when paired phone is fully charged',
                       style: TextStyle(
-                        color: AppTheme.textSecondary,
+                        color: bento.textSecondary,
                         fontSize: 11.5,
                       ),
                     ),
                     value: settings.fullChargeAlert,
                     onChanged: (v) => controller.setFullChargeAlert(v),
                   ),
-                  const Divider(indent: 62, endIndent: 14),
+                  const Divider(indent: 64, endIndent: 14),
                   SwitchListTile(
-                    secondary: const _IconBadge(
+                    secondary: _SettingsIconBadge(
                       icon: Icons.cloud_off_rounded,
-                      color: AppTheme.pink,
+                      color: bento.pink,
                     ),
                     title: const Text(
                       'Device Offline Alert',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Notify if paired phone stops checking in',
                       style: TextStyle(
-                        color: AppTheme.textSecondary,
+                        color: bento.textSecondary,
                         fontSize: 11.5,
                       ),
                     ),
@@ -672,6 +738,8 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _WizardItem(
+                    icon: Icons.notifications_outlined,
+                    accent: bento.blueBright,
                     title: 'Notification Access',
                     description: 'Read and sync incoming notifications.',
                     done: _listenerEnabled,
@@ -682,6 +750,8 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                   ),
                   const Gap(10),
                   _WizardItem(
+                    icon: Icons.campaign_outlined,
+                    accent: bento.purple,
                     title: 'System Alerts',
                     description:
                         'Display mirrored notifications and device alerts.',
@@ -691,6 +761,8 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                   ),
                   const Gap(10),
                   _WizardItem(
+                    icon: Icons.signal_cellular_alt_rounded,
+                    accent: bento.green,
                     title: 'Network & Signal Telemetry',
                     description:
                         'Report cellular signal strength and carrier status.',
@@ -700,6 +772,8 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                   ),
                   const Gap(10),
                   _WizardItem(
+                    icon: Icons.wifi_rounded,
+                    accent: bento.cyan,
                     title: 'Wi-Fi Network Name',
                     description: 'Display the connected Wi-Fi network name.',
                     done: _locationGranted,
@@ -708,6 +782,8 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                   ),
                   const Gap(10),
                   _WizardItem(
+                    icon: Icons.bolt_rounded,
+                    accent: bento.amber,
                     title: 'Background Activity',
                     description:
                         'Disable battery restrictions to keep sync and Find My Device reliable.',
@@ -729,39 +805,41 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
               child: Column(
                 children: [
                   SwitchListTile(
-                    secondary: const _IconBadge(
+                    secondary: _SettingsIconBadge(
                       icon: Icons.fingerprint_rounded,
-                      color: AppTheme.purpleSoft,
+                      color: bento.purple,
                     ),
                     title: const Text(
                       'Biometric / PIN App Lock',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
-                    subtitle: const Text(
+                    subtitle: Text(
                       'Require unlock when opening or resuming NotifySync',
                       style: TextStyle(
-                        color: AppTheme.textSecondary,
+                        color: bento.textSecondary,
                         fontSize: 11.5,
                       ),
                     ),
                     value: settings.appLockEnabled,
                     onChanged: _toggleAppLock,
                   ),
-                  const Divider(indent: 62, endIndent: 14),
+                  const Divider(indent: 64, endIndent: 14),
                   ListTile(
                     enabled: settings.appLockEnabled,
-                    leading: const _IconBadge(
+                    leading: _SettingsIconBadge(
                       icon: Icons.timer_outlined,
-                      color: AppTheme.cyan,
+                      color: bento.cyan,
                     ),
                     title: const Text(
                       'Lock After',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                     ),
                     subtitle: Text(
                       settings.appLockTimeout.label,
-                      style: const TextStyle(
-                        color: AppTheme.textSecondary,
+                      style: TextStyle(
+                        color: bento.textSecondary,
                         fontSize: 12,
                       ),
                     ),
@@ -770,11 +848,11 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                         ? () => _pickAppLockTimeout(settings.appLockTimeout)
                         : null,
                   ),
-                  const Divider(indent: 62, endIndent: 14),
+                  const Divider(indent: 64, endIndent: 14),
                   ListTile(
-                    leading: const _IconBadge(
+                    leading: _SettingsIconBadge(
                       icon: Icons.pin_outlined,
-                      color: AppTheme.blueBright,
+                      color: bento.blueBright,
                     ),
                     title: Text(
                       _hasPin ? 'Change PIN' : 'Set PIN',
@@ -785,8 +863,8 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                     ),
                     subtitle: Text(
                       _hasPin ? 'PIN fallback is active' : 'No PIN configured',
-                      style: const TextStyle(
-                        color: AppTheme.textSecondary,
+                      style: TextStyle(
+                        color: bento.textSecondary,
                         fontSize: 12,
                       ),
                     ),
@@ -794,11 +872,11 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                     onTap: _showSetPinDialog,
                   ),
                   if (_hasPin) ...[
-                    const Divider(indent: 62, endIndent: 14),
+                    const Divider(indent: 64, endIndent: 14),
                     ListTile(
-                      leading: const _IconBadge(
+                      leading: _SettingsIconBadge(
                         icon: Icons.lock_reset_rounded,
-                        color: AppTheme.amber,
+                        color: bento.amber,
                       ),
                       title: const Text(
                         'Remove PIN',
@@ -822,7 +900,8 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                             final confirmed = await showDialog<bool>(
                               context: this.context,
                               builder: (ctx) => AlertDialog(
-                                title: const Text('Remove PIN & Disable Lock?'),
+                                title:
+                                    const Text('Remove PIN & Disable Lock?'),
                                 content: const Text(
                                   'No biometrics are available on this device. Removing your PIN will also disable App Lock.',
                                 ),
@@ -833,7 +912,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                                   ),
                                   FilledButton(
                                     style: FilledButton.styleFrom(
-                                      backgroundColor: AppTheme.red,
+                                      backgroundColor: bento.red,
                                       foregroundColor: Colors.white,
                                     ),
                                     onPressed: () => Navigator.pop(ctx, true),
@@ -862,14 +941,15 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
             ),
             const Gap(16),
 
-            // Destructive Unpair & Revoke button
             OutlinedButton.icon(
               onPressed: _confirmUnpair,
               style: OutlinedButton.styleFrom(
-                backgroundColor: const Color(0xFF1E1316),
-                foregroundColor: AppTheme.redSoft,
+                backgroundColor: bento.isDark
+                    ? const Color(0xFF1E1316)
+                    : const Color(0xFFFEF2F2),
+                foregroundColor: bento.red,
                 side: BorderSide(
-                  color: AppTheme.redSoft.withValues(alpha: 0.65),
+                  color: bento.red.withValues(alpha: 0.55),
                   width: 1.2,
                 ),
                 padding: const EdgeInsets.symmetric(vertical: 14),
@@ -897,12 +977,13 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
       child: Text(
         title.toUpperCase(),
-        style: const TextStyle(
-          color: AppTheme.textSecondary,
+        style: TextStyle(
+          color: bento.textSecondary,
           fontSize: 10.5,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.8,
@@ -912,11 +993,11 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-class _IconBadge extends StatelessWidget {
+class _SettingsIconBadge extends StatelessWidget {
   final IconData icon;
   final Color color;
 
-  const _IconBadge({required this.icon, required this.color});
+  const _SettingsIconBadge({required this.icon, required this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -926,13 +1007,87 @@ class _IconBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: color.withValues(alpha: 0.28),
+          width: 1,
+        ),
       ),
       child: Icon(icon, color: color, size: 18),
     );
   }
 }
 
+class _ThemeModeChip extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ThemeModeChip({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bento = context.bento;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(9),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? bento.blue.withValues(alpha: bento.isDark ? 0.2 : 0.14)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: selected
+                  ? bento.blue.withValues(alpha: 0.6)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: selected ? bento.blueBright : bento.textSecondary,
+              ),
+              const Gap(4),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: selected
+                          ? (bento.isDark ? bento.textPrimary : bento.blue)
+                          : bento.textSecondary,
+                      fontSize: 12,
+                      fontWeight:
+                          selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _WizardItem extends StatelessWidget {
+  final IconData icon;
+  final Color accent;
   final String title;
   final String description;
   final bool done;
@@ -940,6 +1095,8 @@ class _WizardItem extends StatelessWidget {
   final VoidCallback onPressed;
 
   const _WizardItem({
+    required this.icon,
+    required this.accent,
     required this.title,
     required this.description,
     required this.done,
@@ -949,15 +1106,15 @@ class _WizardItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
+    final badgeColor = done ? bento.green : accent;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppTheme.cardAlt,
+        color: bento.cardAlt,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: done
-              ? AppTheme.green.withValues(alpha: 0.4)
-              : AppTheme.border,
+          color: done ? bento.green.withValues(alpha: 0.4) : bento.border,
         ),
       ),
       child: Column(
@@ -965,19 +1122,16 @@ class _WizardItem extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                done
-                    ? Icons.check_circle_rounded
-                    : Icons.radio_button_unchecked_rounded,
-                size: 18,
-                color: done ? AppTheme.green : AppTheme.blueBright,
+              _SettingsIconBadge(
+                icon: done ? Icons.check_rounded : icon,
+                color: badgeColor,
               ),
-              const Gap(8),
+              const Gap(10),
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(
-                    color: AppTheme.textPrimary,
+                  style: TextStyle(
+                    color: bento.textPrimary,
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                   ),
@@ -985,11 +1139,11 @@ class _WizardItem extends StatelessWidget {
               ),
             ],
           ),
-          const Gap(6),
+          const Gap(8),
           Text(
             description,
-            style: const TextStyle(
-              color: AppTheme.textSecondary,
+            style: TextStyle(
+              color: bento.textSecondary,
               fontSize: 11.5,
               height: 1.35,
             ),

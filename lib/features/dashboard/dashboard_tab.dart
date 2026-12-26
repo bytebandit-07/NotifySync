@@ -207,6 +207,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final settings = ref.watch(appSettingsProvider);
     final serviceRunning = ref.watch(serviceRunningProvider);
     final peerAsync = ref.watch(peerDeviceProvider);
@@ -214,33 +215,33 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     final peer = peerAsync.valueOrNull;
 
     return Scaffold(
-      backgroundColor: AppTheme.bg,
+      backgroundColor: bento.bg,
       body: SafeArea(
         bottom: false,
         child: Stack(
           children: [
-            // Subtle top ambient obsidian sheen
-            Positioned(
-              top: -90,
-              left: 40,
-              right: 40,
-              height: 200,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      colors: [
-                        const Color(0xFF2A334A).withValues(alpha: 0.28),
-                        AppTheme.bg.withValues(alpha: 0),
-                      ],
+            if (bento.isDark)
+              Positioned(
+                top: -90,
+                left: 40,
+                right: 40,
+                height: 200,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        colors: [
+                          const Color(0xFF2A334A).withValues(alpha: 0.28),
+                          bento.bg.withValues(alpha: 0),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
             RefreshIndicator(
-              color: AppTheme.blueBright,
-              backgroundColor: AppTheme.cardAlt,
+              color: bento.blueBright,
+              backgroundColor: bento.cardAlt,
               onRefresh: () async {
                 await _checkSystemState();
                 await _refreshPeerStatus();
@@ -248,11 +249,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
                 children: [
-                  // Obsidian Header
-                  _DashboardHeader(
-                    serviceRunning: serviceRunning,
-                    onOpenFeed: widget.onOpenFeed,
-                  ),
+                  _DashboardHeader(serviceRunning: serviceRunning),
                   const Gap(16),
 
                   if (!_listenerEnabled) ...[
@@ -266,7 +263,6 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
                     const Gap(14),
                   ],
 
-                  // Asymmetric 2-Column Hero Bento Row
                   IntrinsicHeight(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -291,7 +287,6 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
                           flex: 4,
                           child: _BatteryHeroCard(
                             telemetry: peer?.telemetry,
-                            peerName: peer?.deviceName,
                           ),
                         ),
                       ],
@@ -299,7 +294,6 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
                   ),
                   const Gap(12),
 
-                  // Paired Phone Live Telemetry Bento Card
                   _PeerStatusCard(
                     peer: peer,
                     remoteMuted: settings.remotePeerMuted,
@@ -313,31 +307,30 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
                   ),
                   const Gap(12),
 
-                  // Recent Notifications Bento Card
                   feedAsync.when(
                     data: (items) => _RecentNotificationsCard(
                       items: items,
                       onOpenFeed: widget.onOpenFeed,
                     ),
-                    loading: () => const BentoCard(
-                      padding: EdgeInsets.all(24),
+                    loading: () => BentoCard(
+                      padding: const EdgeInsets.all(24),
                       child: Center(
                         child: SizedBox(
                           width: 22,
                           height: 22,
                           child: CircularProgressIndicator(
                             strokeWidth: 2.4,
-                            color: AppTheme.blueBright,
+                            color: bento.blueBright,
                           ),
                         ),
                       ),
                     ),
-                    error: (_, _) => const BentoCard(
-                      padding: EdgeInsets.all(18),
+                    error: (_, _) => BentoCard(
+                      padding: const EdgeInsets.all(18),
                       child: Text(
                         'Unable to load recent notifications.',
                         style: TextStyle(
-                          color: AppTheme.textSecondary,
+                          color: bento.textSecondary,
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                         ),
@@ -356,48 +349,30 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
 
 class _DashboardHeader extends StatelessWidget {
   final bool serviceRunning;
-  final VoidCallback onOpenFeed;
 
-  const _DashboardHeader({
-    required this.serviceRunning,
-    required this.onOpenFeed,
-  });
+  const _DashboardHeader({required this.serviceRunning});
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     return Row(
       children: [
-        const NotifySyncLogo(size: 42, showBadge: true, badgeRadius: 14),
+        const NotifySyncLogo(size: 40, showBadge: true, badgeRadius: 13),
         const Gap(12),
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'NotifySync',
-                style: TextStyle(
-                  color: AppTheme.textPrimary,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                ),
-              ),
-              Gap(1),
-              Text(
-                'Two-way device sync',
-                style: TextStyle(
-                  color: AppTheme.textSecondary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+        Expanded(
+          child: Text(
+            'NotifySync',
+            style: TextStyle(
+              color: bento.textPrimary,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+            ),
           ),
         ),
         _GlowingStatusPill(
           label: serviceRunning ? 'Active' : 'Stopped',
-          color: serviceRunning ? AppTheme.green : AppTheme.textSecondary,
+          color: serviceRunning ? bento.green : bento.textSecondary,
         ),
       ],
     );
@@ -411,9 +386,10 @@ class _PermissionBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     return BentoCard(
-      color: const Color(0xFF211A0E),
-      borderColor: AppTheme.amber.withValues(alpha: 0.45),
+      color: bento.isDark ? const Color(0xFF211A0E) : const Color(0xFFFFFBEB),
+      borderColor: bento.amber.withValues(alpha: 0.45),
       borderRadius: 18,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
@@ -422,33 +398,33 @@ class _PermissionBanner extends StatelessWidget {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: AppTheme.amber.withValues(alpha: 0.16),
+              color: bento.amber.withValues(alpha: 0.16),
               borderRadius: BorderRadius.circular(11),
             ),
-            child: const Icon(
+            child: Icon(
               Icons.warning_amber_rounded,
-              color: AppTheme.amber,
+              color: bento.amber,
               size: 20,
             ),
           ),
           const Gap(12),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Notification Access Needed',
                   style: TextStyle(
-                    color: AppTheme.textPrimary,
+                    color: bento.textPrimary,
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                Gap(2),
+                const Gap(2),
                 Text(
                   'Grant access so this phone can sync alerts.',
                   style: TextStyle(
-                    color: AppTheme.textSecondary,
+                    color: bento.textSecondary,
                     fontSize: 11.5,
                   ),
                 ),
@@ -459,7 +435,7 @@ class _PermissionBanner extends StatelessWidget {
           TextButton(
             onPressed: onGrant,
             style: TextButton.styleFrom(
-              foregroundColor: AppTheme.amber,
+              foregroundColor: bento.amber,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             ),
             child: const Text('Grant'),
@@ -489,18 +465,18 @@ class _SyncEngineHeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = serviceRunning ? AppTheme.pink : AppTheme.blue;
+    final bento = context.bento;
+    final accent = serviceRunning ? bento.pink : bento.blue;
     return BentoCard(
-      color: const Color(0xFF12141B),
       borderColor: serviceRunning
-          ? const Color(0xFF332333)
-          : AppTheme.border,
+          ? bento.pink.withValues(alpha: bento.isDark ? 0.35 : 0.25)
+          : bento.border,
       glowColor: accent,
       glowAlignment: const Alignment(0.85, -0.9),
       glowOpacity: serviceRunning ? 0.38 : 0.2,
-      secondaryGlowColor: const Color(0xFF3B5BDB),
+      secondaryGlowColor: bento.blue,
       secondaryGlowAlignment: const Alignment(-0.9, 0.9),
-      secondaryGlowOpacity: 0.2,
+      secondaryGlowOpacity: 0.16,
       padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -509,21 +485,16 @@ class _SyncEngineHeroCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'SYNC\nENGINE',
-                      style: TextStyle(
-                        color: AppTheme.textPrimary,
-                        fontSize: 15,
-                        height: 1.15,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                  ],
+              Expanded(
+                child: Text(
+                  'SYNC\nENGINE',
+                  style: TextStyle(
+                    color: bento.textPrimary,
+                    fontSize: 15,
+                    height: 1.15,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                  ),
                 ),
               ),
               GestureDetector(
@@ -540,15 +511,18 @@ class _SyncEngineHeroCard extends StatelessWidget {
                       end: Alignment.bottomCenter,
                       colors: serviceRunning
                           ? const [Color(0xFFFF7597), Color(0xFFE11D62)]
-                          : const [Color(0xFF283042), Color(0xFF1B202C)],
+                          : (bento.isDark
+                              ? const [Color(0xFF283042), Color(0xFF1B202C)]
+                              : const [Color(0xFFE2E8F0), Color(0xFFCBD5E1)]),
                     ),
                     border: serviceRunning
                         ? null
-                        : Border.all(color: AppTheme.border, width: 1.2),
+                        : Border.all(color: bento.border, width: 1.2),
                     boxShadow: serviceRunning
                         ? [
                             BoxShadow(
-                              color: AppTheme.pink.withValues(alpha: 0.55),
+                              color: bento.pink
+                                  .withValues(alpha: 0.55 * bento.glowMult),
                               blurRadius: 16,
                               spreadRadius: 0,
                             ),
@@ -567,7 +541,9 @@ class _SyncEngineHeroCard extends StatelessWidget {
                           serviceRunning
                               ? Icons.stop_rounded
                               : Icons.play_arrow_rounded,
-                          color: Colors.white,
+                          color: serviceRunning || bento.isDark
+                              ? Colors.white
+                              : bento.textPrimary,
                           size: 24,
                         ),
                 ),
@@ -580,8 +556,8 @@ class _SyncEngineHeroCard extends StatelessWidget {
             children: [
               Text(
                 deviceName.isEmpty ? 'My Phone' : deviceName,
-                style: const TextStyle(
-                  color: AppTheme.textPrimary,
+                style: TextStyle(
+                  color: bento.textPrimary,
                   fontSize: 13.5,
                   fontWeight: FontWeight.w700,
                 ),
@@ -593,8 +569,8 @@ class _SyncEngineHeroCard extends StatelessWidget {
                 serviceRunning
                     ? 'Tap button to stop sync'
                     : 'Tap button to start sync',
-                style: const TextStyle(
-                  color: AppTheme.textSecondary,
+                style: TextStyle(
+                  color: bento.textSecondary,
                   fontSize: 10.5,
                 ),
                 maxLines: 1,
@@ -603,7 +579,6 @@ class _SyncEngineHeroCard extends StatelessWidget {
             ],
           ),
           const Gap(12),
-          // Compact 2x2 SyncDirection pills so labels never overflow on 360px
           Column(
             children: [
               Row(
@@ -641,7 +616,7 @@ class _SyncEngineHeroCard extends StatelessWidget {
                     child: _DirectionPill(
                       label: 'Paused',
                       selected: syncDirection == SyncDirection.paused,
-                      accentColor: AppTheme.amber,
+                      accentColor: bento.amber,
                       onTap: () => onDirectionChanged(SyncDirection.paused),
                     ),
                   ),
@@ -658,18 +633,20 @@ class _SyncEngineHeroCard extends StatelessWidget {
 class _DirectionPill extends StatelessWidget {
   final String label;
   final bool selected;
-  final Color accentColor;
+  final Color? accentColor;
   final VoidCallback onTap;
 
   const _DirectionPill({
     required this.label,
     required this.selected,
-    this.accentColor = AppTheme.blue,
+    this.accentColor,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
+    final accent = accentColor ?? bento.blue;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -680,13 +657,13 @@ class _DirectionPill extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           decoration: BoxDecoration(
             color: selected
-                ? accentColor.withValues(alpha: 0.2)
-                : AppTheme.cardAlt,
+                ? accent.withValues(alpha: bento.isDark ? 0.2 : 0.14)
+                : bento.cardAlt,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: selected
-                  ? accentColor.withValues(alpha: 0.75)
-                  : AppTheme.border,
+                  ? accent.withValues(alpha: 0.72)
+                  : bento.border,
               width: 1,
             ),
           ),
@@ -696,7 +673,9 @@ class _DirectionPill extends StatelessWidget {
               child: Text(
                 label,
                 style: TextStyle(
-                  color: selected ? AppTheme.textPrimary : AppTheme.textSecondary,
+                  color: selected
+                      ? (bento.isDark ? bento.textPrimary : accent)
+                      : bento.textSecondary,
                   fontSize: 10.5,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 ),
@@ -711,19 +690,16 @@ class _DirectionPill extends StatelessWidget {
 
 class _BatteryHeroCard extends StatelessWidget {
   final DeviceTelemetry? telemetry;
-  final String? peerName;
 
-  const _BatteryHeroCard({
-    required this.telemetry,
-    required this.peerName,
-  });
+  const _BatteryHeroCard({required this.telemetry});
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final level = telemetry?.batteryLevel ?? -1;
     final charging = telemetry?.isCharging ?? false;
     final chargingType = (telemetry?.chargingType ?? 'none').toLowerCase();
-    final levelColor = AnimatedBatteryMeter.colorForLevel(level);
+    final levelColor = AnimatedBatteryMeter.colorForLevel(level, bento);
 
     final String chargeBadge;
     if (!charging) {
@@ -747,10 +723,10 @@ class _BatteryHeroCard extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          const Text(
+          Text(
             'BATTERY',
             style: TextStyle(
-              color: AppTheme.textSecondary,
+              color: bento.textSecondary,
               fontSize: 10,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.8,
@@ -768,7 +744,7 @@ class _BatteryHeroCard extends StatelessWidget {
           Text(
             level >= 0 ? '$level%' : '--',
             style: TextStyle(
-              color: level >= 0 ? AppTheme.textPrimary : AppTheme.textSecondary,
+              color: level >= 0 ? bento.textPrimary : bento.textSecondary,
               fontSize: 22,
               fontWeight: FontWeight.w800,
               height: 1.0,
@@ -778,13 +754,13 @@ class _BatteryHeroCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: (charging ? AppTheme.green : AppTheme.cardAlt)
-                  .withValues(alpha: charging ? 0.16 : 1),
+              color: (charging ? bento.green : bento.cardAlt)
+                  .withValues(alpha: charging ? 0.14 : 1),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: charging
-                    ? AppTheme.green.withValues(alpha: 0.4)
-                    : AppTheme.border,
+                    ? bento.green.withValues(alpha: 0.45)
+                    : bento.border,
               ),
             ),
             child: FittedBox(
@@ -792,7 +768,7 @@ class _BatteryHeroCard extends StatelessWidget {
               child: Text(
                 chargeBadge,
                 style: TextStyle(
-                  color: charging ? AppTheme.green : AppTheme.textSecondary,
+                  color: charging ? bento.green : bento.textSecondary,
                   fontSize: 9.5,
                   fontWeight: FontWeight.w700,
                 ),
@@ -839,11 +815,12 @@ class _PeerStatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final telemetry = peer?.telemetry;
     final isOnline = peer?.isOnline ?? false;
 
     return BentoCard(
-      glowColor: isOnline ? AppTheme.green : null,
+      glowColor: isOnline ? bento.green : null,
       glowAlignment: Alignment.topLeft,
       glowOpacity: 0.12,
       glowRadius: 0.9,
@@ -856,18 +833,18 @@ class _PeerStatusCard extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: (isOnline ? AppTheme.green : AppTheme.cardAlt)
-                      .withValues(alpha: isOnline ? 0.15 : 1),
+                  color: (isOnline ? bento.green : bento.cardAlt)
+                      .withValues(alpha: isOnline ? 0.14 : 1),
                   borderRadius: BorderRadius.circular(13),
                   border: Border.all(
                     color: isOnline
-                        ? AppTheme.green.withValues(alpha: 0.4)
-                        : AppTheme.border,
+                        ? bento.green.withValues(alpha: 0.4)
+                        : bento.border,
                   ),
                 ),
                 child: Icon(
                   Icons.devices_rounded,
-                  color: isOnline ? AppTheme.green : AppTheme.textSecondary,
+                  color: isOnline ? bento.green : bento.textSecondary,
                   size: 20,
                 ),
               ),
@@ -876,10 +853,10 @@ class _PeerStatusCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'PAIRED PHONE',
                       style: TextStyle(
-                        color: AppTheme.textSecondary,
+                        color: bento.textSecondary,
                         fontSize: 9.5,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.7,
@@ -887,8 +864,8 @@ class _PeerStatusCard extends StatelessWidget {
                     ),
                     Text(
                       peer?.deviceName ?? 'Waiting for peer...',
-                      style: const TextStyle(
-                        color: AppTheme.textPrimary,
+                      style: TextStyle(
+                        color: bento.textPrimary,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
@@ -896,8 +873,8 @@ class _PeerStatusCard extends StatelessWidget {
                     ),
                     Text(
                       'Last seen: ${_formatLastSeen(peer?.lastSeen ?? telemetry?.updatedAt)}',
-                      style: const TextStyle(
-                        color: AppTheme.textSecondary,
+                      style: TextStyle(
+                        color: bento.textSecondary,
                         fontSize: 11,
                       ),
                     ),
@@ -906,13 +883,12 @@ class _PeerStatusCard extends StatelessWidget {
               ),
               _GlowingStatusPill(
                 label: isOnline ? 'Online' : 'Offline',
-                color: isOnline ? AppTheme.green : AppTheme.textSecondary,
+                color: isOnline ? bento.green : bento.textSecondary,
               ),
             ],
           ),
           const Gap(14),
 
-          // 3-Tile Bento Telemetry Row (Cellular, Network, Ringer)
           Row(
             children: [
               Expanded(child: _SignalTile(telemetry: telemetry)),
@@ -924,15 +900,15 @@ class _PeerStatusCard extends StatelessWidget {
           ),
           const Gap(12),
 
-          // Action Row: Refresh Now + Mute Remote
           Row(
             children: [
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: refreshing ? null : onRefresh,
                   style: OutlinedButton.styleFrom(
-                    backgroundColor: AppTheme.cardAlt,
-                    side: const BorderSide(color: AppTheme.border),
+                    backgroundColor: bento.cardAlt,
+                    foregroundColor: bento.textPrimary,
+                    side: BorderSide(color: bento.border),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 11,
@@ -957,14 +933,14 @@ class _PeerStatusCard extends StatelessWidget {
                   onPressed: () => onToggleMute(!remoteMuted),
                   style: OutlinedButton.styleFrom(
                     backgroundColor: remoteMuted
-                        ? AppTheme.blue.withValues(alpha: 0.18)
-                        : AppTheme.cardAlt,
+                        ? bento.blue.withValues(alpha: 0.16)
+                        : bento.cardAlt,
                     foregroundColor:
-                        remoteMuted ? AppTheme.blueBright : AppTheme.textPrimary,
+                        remoteMuted ? bento.blueBright : bento.textPrimary,
                     side: BorderSide(
                       color: remoteMuted
-                          ? AppTheme.blue.withValues(alpha: 0.7)
-                          : AppTheme.border,
+                          ? bento.blue.withValues(alpha: 0.65)
+                          : bento.border,
                     ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -987,7 +963,6 @@ class _PeerStatusCard extends StatelessWidget {
           ),
           const Gap(8),
 
-          // Find My Device Row
           Row(
             children: [
               Expanded(
@@ -995,10 +970,10 @@ class _PeerStatusCard extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: ringingPeer ? null : onRingPeer,
                   style: OutlinedButton.styleFrom(
-                    backgroundColor: AppTheme.amber.withValues(alpha: 0.14),
-                    foregroundColor: AppTheme.amber,
+                    backgroundColor: bento.amber.withValues(alpha: 0.14),
+                    foregroundColor: bento.amber,
                     side: BorderSide(
-                      color: AppTheme.amber.withValues(alpha: 0.48),
+                      color: bento.amber.withValues(alpha: 0.48),
                     ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -1006,12 +981,12 @@ class _PeerStatusCard extends StatelessWidget {
                     ),
                   ),
                   icon: ringingPeer
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 15,
                           height: 15,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: AppTheme.amber,
+                            color: bento.amber,
                           ),
                         )
                       : const Icon(Icons.ring_volume_rounded, size: 17),
@@ -1027,9 +1002,9 @@ class _PeerStatusCard extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: onStopRing,
                   style: OutlinedButton.styleFrom(
-                    backgroundColor: AppTheme.cardAlt,
-                    foregroundColor: AppTheme.textSecondary,
-                    side: const BorderSide(color: AppTheme.border),
+                    backgroundColor: bento.cardAlt,
+                    foregroundColor: bento.textSecondary,
+                    side: BorderSide(color: bento.border),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 11,
@@ -1069,18 +1044,19 @@ class _SignalTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final level = (telemetry?.signalLevel ?? -1).clamp(-1, 4);
     final simState = (telemetry?.simState ?? 'unknown').toLowerCase();
     final carrier = telemetry?.carrierName.trim() ?? '';
     final noService = simState == 'no_service' || simState == 'absent';
 
     final color = noService
-        ? AppTheme.red
+        ? bento.red
         : level >= 2
-            ? AppTheme.green
+            ? bento.green
             : level >= 1
-                ? AppTheme.amber
-                : AppTheme.textSecondary;
+                ? bento.amber
+                : bento.textSecondary;
 
     final String subtitle;
     if (noService) {
@@ -1094,9 +1070,9 @@ class _SignalTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppTheme.cardAlt,
+        color: bento.cardAlt,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.border),
+        border: Border.all(color: bento.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1110,7 +1086,7 @@ class _SignalTile extends StatelessWidget {
                     ? '$level / 4'
                     : '--',
             style: TextStyle(
-              color: noService ? AppTheme.red : AppTheme.textPrimary,
+              color: noService ? bento.red : bento.textPrimary,
               fontSize: 13.5,
               fontWeight: FontWeight.w800,
             ),
@@ -1120,8 +1096,8 @@ class _SignalTile extends StatelessWidget {
           const Gap(2),
           Text(
             subtitle,
-            style: const TextStyle(
-              color: AppTheme.textSecondary,
+            style: TextStyle(
+              color: bento.textSecondary,
               fontSize: 10,
               fontWeight: FontWeight.w500,
             ),
@@ -1142,6 +1118,7 @@ class _SignalBars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     return SizedBox(
       height: 16,
       child: Row(
@@ -1153,7 +1130,7 @@ class _SignalBars extends StatelessWidget {
             height: 5.0 + (index * 3.2),
             margin: const EdgeInsets.only(right: 2.5),
             decoration: BoxDecoration(
-              color: active ? color : AppTheme.border,
+              color: active ? color : bento.unlitBar,
               borderRadius: BorderRadius.circular(1.5),
             ),
           );
@@ -1170,6 +1147,7 @@ class _NetworkTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final wifi = telemetry?.wifiConnected ?? false;
     final ssid = telemetry?.wifiSsid?.trim();
     final mobile = telemetry?.mobileDataConnected ?? false;
@@ -1192,9 +1170,9 @@ class _NetworkTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppTheme.cardAlt,
+        color: bento.cardAlt,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.border),
+        border: Border.all(color: bento.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1205,14 +1183,14 @@ class _NetworkTile extends StatelessWidget {
                 : mobile
                     ? Icons.signal_cellular_alt_rounded
                     : Icons.wifi_off_rounded,
-            color: active ? AppTheme.cyan : AppTheme.textSecondary,
+            color: active ? bento.cyan : bento.textSecondary,
             size: 16,
           ),
           const Gap(8),
           Text(
             value,
-            style: const TextStyle(
-              color: AppTheme.textPrimary,
+            style: TextStyle(
+              color: bento.textPrimary,
               fontSize: 13.5,
               fontWeight: FontWeight.w800,
             ),
@@ -1222,8 +1200,8 @@ class _NetworkTile extends StatelessWidget {
           const Gap(2),
           Text(
             subtitle,
-            style: const TextStyle(
-              color: AppTheme.textSecondary,
+            style: TextStyle(
+              color: bento.textSecondary,
               fontSize: 10,
               fontWeight: FontWeight.w500,
             ),
@@ -1243,6 +1221,7 @@ class _RingerTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final mode = (telemetry?.ringerMode ?? 'unknown').toLowerCase();
     IconData icon;
     Color color;
@@ -1252,25 +1231,25 @@ class _RingerTile extends StatelessWidget {
     switch (mode) {
       case 'normal':
         icon = Icons.volume_up_rounded;
-        color = AppTheme.green;
+        color = bento.green;
         value = 'Normal';
         subtitle = 'Sound on';
         break;
       case 'vibrate':
         icon = Icons.vibration_rounded;
-        color = AppTheme.amber;
+        color = bento.amber;
         value = 'Vibrate';
         subtitle = 'Muted';
         break;
       case 'silent':
         icon = Icons.volume_off_rounded;
-        color = AppTheme.red;
+        color = bento.red;
         value = 'Silent';
         subtitle = 'DND/Silent';
         break;
       default:
         icon = Icons.volume_mute_rounded;
-        color = AppTheme.textSecondary;
+        color = bento.textSecondary;
         value = '--';
         subtitle = 'Unknown';
         break;
@@ -1279,12 +1258,12 @@ class _RingerTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppTheme.cardAlt,
+        color: bento.cardAlt,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: mode == 'silent'
-              ? AppTheme.red.withValues(alpha: 0.4)
-              : AppTheme.border,
+              ? bento.red.withValues(alpha: 0.45)
+              : bento.border,
         ),
       ),
       child: Column(
@@ -1294,8 +1273,8 @@ class _RingerTile extends StatelessWidget {
           const Gap(8),
           Text(
             value,
-            style: const TextStyle(
-              color: AppTheme.textPrimary,
+            style: TextStyle(
+              color: bento.textPrimary,
               fontSize: 13.5,
               fontWeight: FontWeight.w800,
             ),
@@ -1305,8 +1284,8 @@ class _RingerTile extends StatelessWidget {
           const Gap(2),
           Text(
             subtitle,
-            style: const TextStyle(
-              color: AppTheme.textSecondary,
+            style: TextStyle(
+              color: bento.textSecondary,
               fontSize: 10,
               fontWeight: FontWeight.w500,
             ),
@@ -1330,12 +1309,11 @@ class _RecentNotificationsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final recent = items.take(3).toList();
 
     return BentoCard(
-      color: AppTheme.card,
-      borderColor: AppTheme.border,
-      glowColor: AppTheme.blue,
+      glowColor: bento.blue,
       glowAlignment: Alignment.topRight,
       glowOpacity: 0.14,
       glowRadius: 1.0,
@@ -1350,21 +1328,21 @@ class _RecentNotificationsCard extends StatelessWidget {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: AppTheme.blue.withValues(alpha: 0.15),
+                  color: bento.blue.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(11),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.inbox_rounded,
-                  color: AppTheme.blueBright,
+                  color: bento.blueBright,
                   size: 18,
                 ),
               ),
               const Gap(10),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Recent Notifications',
                   style: TextStyle(
-                    color: AppTheme.textPrimary,
+                    color: bento.textPrimary,
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1373,7 +1351,7 @@ class _RecentNotificationsCard extends StatelessWidget {
               TextButton(
                 onPressed: onOpenFeed,
                 style: TextButton.styleFrom(
-                  foregroundColor: AppTheme.blueBright,
+                  foregroundColor: bento.blueBright,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                 ),
                 child: const Text('See All'),
@@ -1385,23 +1363,23 @@ class _RecentNotificationsCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppTheme.cardAlt,
+                color: bento.cardAlt,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.border),
+                border: Border.all(color: bento.border),
               ),
-              child: const Row(
+              child: Row(
                 children: [
                   Icon(
                     Icons.notifications_none_rounded,
-                    color: AppTheme.textSecondary,
+                    color: bento.textSecondary,
                     size: 18,
                   ),
-                  Gap(10),
+                  const Gap(10),
                   Expanded(
                     child: Text(
                       'No synced notifications yet. New alerts will appear here.',
                       style: TextStyle(
-                        color: AppTheme.textSecondary,
+                        color: bento.textSecondary,
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                       ),
@@ -1417,10 +1395,7 @@ class _RecentNotificationsCard extends StatelessWidget {
                 onTap: onOpenFeed,
               ),
               if (i < recent.length - 1)
-                const Divider(
-                  color: AppTheme.border,
-                  height: 12,
-                ),
+                Divider(color: bento.divider, height: 12),
             ],
         ],
       ),
@@ -1439,6 +1414,7 @@ class _RecentNotificationRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final timeStr = DateFormat('HH:mm').format(notification.timestamp.toLocal());
 
     return InkWell(
@@ -1461,8 +1437,8 @@ class _RecentNotificationRow extends StatelessWidget {
                           notification.title.isEmpty
                               ? notification.appName
                               : notification.title,
-                          style: const TextStyle(
-                            color: AppTheme.textPrimary,
+                          style: TextStyle(
+                            color: bento.textPrimary,
                             fontSize: 13.5,
                             fontWeight: FontWeight.w700,
                           ),
@@ -1473,8 +1449,8 @@ class _RecentNotificationRow extends StatelessWidget {
                       const Gap(6),
                       Text(
                         timeStr,
-                        style: const TextStyle(
-                          color: AppTheme.dim,
+                        style: TextStyle(
+                          color: bento.dim,
                           fontSize: 10.5,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1484,8 +1460,8 @@ class _RecentNotificationRow extends StatelessWidget {
                   const Gap(1),
                   Text(
                     notification.content,
-                    style: const TextStyle(
-                      color: AppTheme.textSecondary,
+                    style: TextStyle(
+                      color: bento.textSecondary,
                       fontSize: 12,
                     ),
                     maxLines: 1,
@@ -1509,6 +1485,7 @@ class _GlowingStatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -1527,7 +1504,7 @@ class _GlowingStatusPill extends StatelessWidget {
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: color.withValues(alpha: 0.7),
+                  color: color.withValues(alpha: 0.7 * bento.glowMult),
                   blurRadius: 6,
                 ),
               ],

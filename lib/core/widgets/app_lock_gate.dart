@@ -246,13 +246,14 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
       child: Stack(
         children: [
           widget.child,
-          if (showOverlay) _buildLockOverlay(),
+          if (showOverlay) _buildLockOverlay(context),
         ],
       ),
     );
   }
 
-  Widget _buildLockOverlay() {
+  Widget _buildLockOverlay(BuildContext context) {
+    final bento = context.bento;
     final dotCount = _pinInput.length > 4 ? _pinInput.length.clamp(4, 8) : 4;
     final genuinelyUnconfigured =
         _capabilityState == _CapabilityState.ready &&
@@ -261,7 +262,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
 
     return Positioned.fill(
       child: Material(
-        color: AppTheme.bg,
+        color: bento.bg,
         child: Stack(
           children: [
             Positioned(
@@ -275,9 +276,9 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
                     gradient: RadialGradient(
                       radius: 0.65,
                       colors: [
-                        AppTheme.purple.withValues(alpha: 0.28),
-                        AppTheme.blue.withValues(alpha: 0.14),
-                        AppTheme.bg.withValues(alpha: 0),
+                        bento.purple.withValues(alpha: 0.28 * bento.glowMult),
+                        bento.blue.withValues(alpha: 0.14 * bento.glowMult),
+                        bento.bg.withValues(alpha: 0),
                       ],
                     ),
                   ),
@@ -298,41 +299,44 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
                           width: 84,
                           height: 84,
                           decoration: BoxDecoration(
-                            color: const Color(0xFF141926),
+                            color: bento.card,
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: AppTheme.blueBright.withValues(alpha: 0.5),
+                              color: bento.blueBright.withValues(alpha: 0.5),
                               width: 1.5,
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: AppTheme.purple.withValues(alpha: 0.35),
+                                color: bento.purple
+                                    .withValues(alpha: 0.32 * bento.glowMult),
                                 blurRadius: 28,
                               ),
+                              ...bento.cardShadows,
                             ],
                           ),
                           alignment: Alignment.center,
-                          child: const NotifySyncLogo(
+                          child: NotifySyncLogo(
                             size: 46,
                             showBadge: false,
+                            markColor: bento.logoColor,
                           ),
                         ),
                         const Gap(20),
-                        const Text(
+                        Text(
                           'NotifySync Locked',
                           style: TextStyle(
-                            color: AppTheme.textPrimary,
+                            color: bento.textPrimary,
                             fontSize: 22,
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.2,
                           ),
                         ),
                         const Gap(6),
-                        const Text(
-                          'Unlock to access your synced notifications and device status.',
+                        Text(
+                          'Enter your PIN or use fingerprint to view your notifications and connected phone status.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: AppTheme.textSecondary,
+                            color: bento.textSecondary,
                             fontSize: 12.5,
                             height: 1.4,
                           ),
@@ -340,29 +344,29 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
                         const Gap(24),
 
                         if (_capabilityState == _CapabilityState.pending) ...[
-                          const SizedBox(
+                          SizedBox(
                             width: 26,
                             height: 26,
                             child: CircularProgressIndicator(
                               strokeWidth: 2.5,
-                              color: AppTheme.blueBright,
+                              color: bento.blueBright,
                             ),
                           ),
                           const Gap(12),
-                          const Text(
+                          Text(
                             'Checking security...',
                             style: TextStyle(
-                              color: AppTheme.textSecondary,
+                              color: bento.textSecondary,
                               fontSize: 13,
                             ),
                           ),
                         ] else if (_capabilityState ==
                             _CapabilityState.error) ...[
-                          const Text(
+                          Text(
                             'Unable to check device security settings.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              color: AppTheme.redSoft,
+                              color: bento.red,
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                             ),
@@ -389,19 +393,20 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
                                     color: filled
-                                        ? AppTheme.blueBright
-                                        : const Color(0xFF1A1F2B),
+                                        ? bento.blueBright
+                                        : bento.cardAlt,
                                     border: Border.all(
                                       color: filled
-                                          ? AppTheme.blueBright
-                                          : const Color(0xFF343D52),
+                                          ? bento.blueBright
+                                          : bento.border,
                                       width: 1.5,
                                     ),
                                     boxShadow: filled
                                         ? [
                                             BoxShadow(
-                                              color: AppTheme.blue
-                                                  .withValues(alpha: 0.7),
+                                              color: bento.blue.withValues(
+                                                alpha: 0.7 * bento.glowMult,
+                                              ),
                                               blurRadius: 10,
                                             ),
                                           ]
@@ -415,8 +420,8 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
                               Text(
                                 _pinError!,
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: AppTheme.redSoft,
+                                style: TextStyle(
+                                  color: bento.red,
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -449,14 +454,18 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
                               width: double.infinity,
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [AppTheme.blue, Color(0xFF6366F1)],
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      bento.blue,
+                                      const Color(0xFF6366F1),
+                                    ],
                                   ),
                                   borderRadius: BorderRadius.circular(16),
                                   boxShadow: [
                                     BoxShadow(
-                                      color:
-                                          AppTheme.blue.withValues(alpha: 0.4),
+                                      color: bento.blue.withValues(
+                                        alpha: 0.4 * bento.glowMult,
+                                      ),
                                       blurRadius: 18,
                                       offset: const Offset(0, 4),
                                     ),
@@ -504,19 +513,16 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
                             Text(
                               _pinError!,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: AppTheme.redSoft,
-                                fontSize: 13,
-                              ),
+                              style: TextStyle(color: bento.red, fontSize: 13),
                             ),
                           ],
 
                           if (genuinelyUnconfigured) ...[
-                            const Text(
+                            Text(
                               'No biometric hardware or PIN is configured. Set a PIN in Settings to protect the app.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                color: AppTheme.amber,
+                                color: bento.amber,
                                 fontSize: 13,
                               ),
                             ),
@@ -556,6 +562,7 @@ class _LockKeypad extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final rows = [
       ['1', '2', '3'],
       ['4', '5', '6'],
@@ -579,13 +586,13 @@ class _LockKeypad extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Material(
                   color: isBio
-                      ? AppTheme.blue.withValues(alpha: 0.16)
-                      : AppTheme.cardAlt,
+                      ? bento.blue.withValues(alpha: 0.14)
+                      : bento.card,
                   shape: CircleBorder(
                     side: BorderSide(
                       color: isBio
-                          ? AppTheme.blue.withValues(alpha: 0.65)
-                          : AppTheme.border,
+                          ? bento.blue.withValues(alpha: 0.65)
+                          : bento.border,
                     ),
                   ),
                   child: InkWell(
@@ -604,21 +611,21 @@ class _LockKeypad extends StatelessWidget {
                       height: 64,
                       child: Center(
                         child: isBio
-                            ? const Icon(
+                            ? Icon(
                                 Icons.fingerprint_rounded,
-                                color: AppTheme.blueBright,
+                                color: bento.blueBright,
                                 size: 26,
                               )
                             : isDel
-                                ? const Icon(
+                                ? Icon(
                                     Icons.backspace_outlined,
-                                    color: AppTheme.textSecondary,
+                                    color: bento.textSecondary,
                                     size: 22,
                                   )
                                 : Text(
                                     key,
-                                    style: const TextStyle(
-                                      color: AppTheme.textPrimary,
+                                    style: TextStyle(
+                                      color: bento.textPrimary,
                                       fontSize: 22,
                                       fontWeight: FontWeight.w600,
                                     ),

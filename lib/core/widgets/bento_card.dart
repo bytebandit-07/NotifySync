@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:notify_sync/core/theme/app_theme.dart';
 
-/// Dark Obsidian Bento container with optional ambient corner glow or
-/// signature icy-white contrast gradient.
+/// Theme-aware Bento container supporting both Dark Obsidian and Light
+/// Alabaster/Ceramic surfaces with optional ambient corner glow.
 class BentoCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -39,34 +39,42 @@ class BentoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bento = context.bento;
     final radius = BorderRadius.circular(borderRadius);
     final decoration = isIce
         ? BoxDecoration(
             borderRadius: radius,
-            gradient: const LinearGradient(
+            gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [AppTheme.iceTop, AppTheme.iceBot],
+              colors: bento.isDark
+                  ? const [AppTheme.iceTop, AppTheme.iceBot]
+                  : const [Color(0xFF151923), Color(0xFF0E1118)],
             ),
             border: Border.all(
-              color: Colors.white.withValues(alpha: 0.65),
+              color: bento.isDark
+                  ? Colors.white.withValues(alpha: 0.65)
+                  : const Color(0xFF293142),
               width: 1,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFFB8D4F5).withValues(alpha: 0.14),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
-            ],
+            boxShadow: bento.isDark
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFFB8D4F5).withValues(alpha: 0.14),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ]
+                : bento.cardShadows,
           )
         : BoxDecoration(
-            color: color ?? AppTheme.card,
+            color: color ?? bento.card,
             borderRadius: radius,
             border: Border.all(
-              color: borderColor ?? AppTheme.border,
+              color: borderColor ?? bento.border,
               width: 1,
             ),
+            boxShadow: bento.cardShadows,
           );
 
     Widget content = Padding(padding: padding, child: child);
@@ -81,6 +89,10 @@ class BentoCard extends StatelessWidget {
         ),
       );
     }
+
+    final effGlowOpacity = (glowOpacity * bento.glowMult).clamp(0.0, 1.0);
+    final effSecOpacity =
+        (secondaryGlowOpacity * bento.glowMult).clamp(0.0, 1.0);
 
     if (glowColor == null && secondaryGlowColor == null) {
       return Container(
@@ -104,7 +116,7 @@ class BentoCard extends StatelessWidget {
                       center: glowAlignment,
                       radius: glowRadius,
                       colors: [
-                        glowColor!.withValues(alpha: glowOpacity),
+                        glowColor!.withValues(alpha: effGlowOpacity),
                         glowColor!.withValues(alpha: 0),
                       ],
                     ),
@@ -121,8 +133,7 @@ class BentoCard extends StatelessWidget {
                       center: secondaryGlowAlignment,
                       radius: 0.95,
                       colors: [
-                        secondaryGlowColor!
-                            .withValues(alpha: secondaryGlowOpacity),
+                        secondaryGlowColor!.withValues(alpha: effSecOpacity),
                         secondaryGlowColor!.withValues(alpha: 0),
                       ],
                     ),
