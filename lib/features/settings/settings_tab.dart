@@ -414,63 +414,95 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
         return;
       }
 
-      final download = await showDialog<bool>(
+      await showDialog<void>(
         context: context,
         builder: (ctx) {
           final bento = ctx.bento;
-          return AlertDialog(
-            title: Text('Update Available (v${info.latestVersion})'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 280),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Installed: v${info.currentVersion}',
-                      style: TextStyle(
-                        color: bento.textSecondary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+          bool opening = false;
+          final targetUrl = info.downloadUrl.isNotEmpty
+              ? info.downloadUrl
+              : info.releaseUrl;
+          return StatefulBuilder(
+            builder: (ctx, setDialogState) => AlertDialog(
+              title: Text('Update Available (v${info.latestVersion})'),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Installed: v${info.currentVersion}',
+                        style: TextStyle(
+                          color: bento.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    const Gap(12),
-                    Text(
-                      info.releaseNotes.trim().isNotEmpty
-                          ? info.releaseNotes.trim()
-                          : 'Bug fixes and performance improvements.',
-                      style: TextStyle(
-                        color: bento.textPrimary,
-                        fontSize: 13,
-                        height: 1.4,
+                      const Gap(12),
+                      Text(
+                        info.releaseNotes.trim().isNotEmpty
+                            ? info.releaseNotes.trim()
+                            : 'Bug fixes and performance improvements.',
+                        style: TextStyle(
+                          color: bento.textPrimary,
+                          fontSize: 13,
+                          height: 1.4,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
+              actions: [
+                TextButton(
+                  onPressed: opening ? null : () => Navigator.pop(ctx),
+                  child: const Text('Later'),
+                ),
+                FilledButton.icon(
+                  onPressed: opening
+                      ? null
+                      : () async {
+                          setDialogState(() => opening = true);
+                          bool opened = false;
+                          try {
+                            opened = await ref
+                                .read(nativeDeviceBridgeProvider)
+                                .openUrl(targetUrl);
+                          } catch (_) {
+                            opened = false;
+                          }
+                          if (!ctx.mounted) return;
+                          if (opened) {
+                            Navigator.pop(ctx);
+                          } else {
+                            setDialogState(() => opening = false);
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content:
+                                    Text('Could not open download link'),
+                              ),
+                            );
+                          }
+                        },
+                  icon: opening
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('Download Update'),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Later'),
-              ),
-              FilledButton.icon(
-                onPressed: () => Navigator.pop(ctx, true),
-                icon: const Icon(Icons.download_rounded, size: 18),
-                label: const Text('Download Update'),
-              ),
-            ],
           );
         },
       );
-
-      if (download == true && mounted) {
-        final targetUrl = info.downloadUrl.isNotEmpty
-            ? info.downloadUrl
-            : info.releaseUrl;
-        await ref.read(nativeDeviceBridgeProvider).openUrl(targetUrl);
-      }
     } catch (_) {
       if (!mounted) return;
       messenger.showSnackBar(

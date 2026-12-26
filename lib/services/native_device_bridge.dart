@@ -135,19 +135,15 @@ class NativeDeviceBridge {
   Future<Map<String, String?>?> pickFindDeviceRingtone({
     String? currentUri,
   }) async {
-    try {
-      final result = await _channel.invokeMapMethod<String, dynamic>(
-        'pickRingtone',
-        currentUri != null ? {'currentUri': currentUri} : null,
-      );
-      if (result == null) return null;
-      return {
-        'uri': result['uri'] as String?,
-        'title': result['title'] as String?,
-      };
-    } catch (_) {
-      return null;
-    }
+    final result = await _channel.invokeMapMethod<String, dynamic>(
+      'pickRingtone',
+      currentUri != null ? {'currentUri': currentUri} : null,
+    );
+    if (result == null) return null;
+    return {
+      'uri': result['uri'] as String?,
+      'title': result['title'] as String?,
+    };
   }
 
   Future<bool> openUrl(String url) async {

@@ -84,7 +84,10 @@ class UpdateService {
         throw HttpException('GitHub API returned status ${response.statusCode}');
       }
 
-      final body = await utf8.decoder.bind(response).join();
+      final body = await utf8.decoder
+          .bind(response)
+          .join()
+          .timeout(const Duration(seconds: 10));
       final decoded = jsonDecode(body);
       if (decoded is! Map) {
         throw const FormatException('Unexpected release response format.');

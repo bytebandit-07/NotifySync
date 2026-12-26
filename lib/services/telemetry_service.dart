@@ -41,6 +41,7 @@ class TelemetryService {
   DateTime? _lastHandledRefresh;
   DateTime? _lastHandledRing;
   DateTime? _lastHandledStopRing;
+  int _ringGeneration = 0;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _refreshSub;
 
   bool get _firebaseReady => Firebase.apps.isNotEmpty;
@@ -151,47 +152,75 @@ class TelemetryService {
         }
       }
 
-      // Handle Find My Device remote ring requests from peer.
+      // Compare fresh ring vs stop-ring commands and execute ONLY the newest one.
       final ringTs = data['ringRequestedAt'];
       final ringBy = data['ringRequestedBy'] as String?;
       final isOwnRing = ringBy != null && myUid != null && ringBy == myUid;
+      DateTime? freshRingAt;
       if (!isOwnRing && ringTs is Timestamp) {
-        final ringAt = ringTs.toDate();
-        final age = DateTime.now().difference(ringAt).abs();
+        final candidate = ringTs.toDate();
+        final age = DateTime.now().difference(candidate).abs();
         final isNewRing =
-            _lastHandledRing == null || ringAt.isAfter(_lastHandledRing!);
+            _lastHandledRing == null || candidate.isAfter(_lastHandledRing!);
         if (isNewRing && age <= _staleRingWindow) {
-          _lastHandledRing = ringAt;
-          final settings = await _settings.load();
-          await _bridge.startFindMyDeviceRing(
-            ringtoneUri: settings.findDeviceRingtoneUri,
-          );
-          await _postAlert(
-            id: _findMyDeviceNotificationId,
-            title: 'Find My Device',
-            body: 'Your paired phone is ringing this device',
-          );
+          freshRingAt = candidate;
         }
       }
 
-      // Handle remote Stop Ringing commands from peer.
       final stopTs = data['ringStopRequestedAt'];
       final stopBy = data['ringStopRequestedBy'] as String?;
       final isOwnStop = stopBy != null && myUid != null && stopBy == myUid;
+      DateTime? freshStopAt;
       if (!isOwnStop && stopTs is Timestamp) {
-        final stopAt = stopTs.toDate();
-        final age = DateTime.now().difference(stopAt).abs();
+        final candidate = stopTs.toDate();
+        final age = DateTime.now().difference(candidate).abs();
         final isNewStop = _lastHandledStopRing == null ||
-            stopAt.isAfter(_lastHandledStopRing!);
+            candidate.isAfter(_lastHandledStopRing!);
         if (isNewStop && age <= _staleRingWindow) {
-          _lastHandledStopRing = stopAt;
+          freshStopAt = candidate;
+        }
+      }
+
+      if (freshRingAt != null && freshStopAt != null) {
+        // Record both as seen; only execute whichever command is newer.
+        _lastHandledRing = freshRingAt;
+        _lastHandledStopRing = freshStopAt;
+        if (freshStopAt.isBefore(freshRingAt)) {
+          await _startRingWithGenerationCheck();
+        } else {
           await stopRinging();
         }
+      } else if (freshRingAt != null) {
+        _lastHandledRing = freshRingAt;
+        await _startRingWithGenerationCheck();
+      } else if (freshStopAt != null) {
+        _lastHandledStopRing = freshStopAt;
+        await stopRinging();
       }
     }, onError: (_) {});
   }
 
+  Future<void> _startRingWithGenerationCheck() async {
+    final gen = ++_ringGeneration;
+    final settings = await _settings.load();
+    if (_ringGeneration != gen) return;
+    await _bridge.startFindMyDeviceRing(
+      ringtoneUri: settings.findDeviceRingtoneUri,
+    );
+    if (_ringGeneration != gen) {
+      await _bridge.stopFindMyDeviceRing();
+      return;
+    }
+    await _postAlert(
+      id: _findMyDeviceNotificationId,
+      title: 'Find My Device',
+      body: 'Your paired phone is ringing this device',
+      expectedRingGeneration: gen,
+    );
+  }
+
   Future<void> stopRinging() async {
+    _ringGeneration++;
     await _bridge.stopFindMyDeviceRing();
     try {
       await _localNotifications.cancel(id: _findMyDeviceNotificationId);
@@ -257,8 +286,13 @@ class TelemetryService {
     required int id,
     required String title,
     required String body,
+    int? expectedRingGeneration,
   }) async {
     await _ensureAlertChannel();
+    if (expectedRingGeneration != null &&
+        _ringGeneration != expectedRingGeneration) {
+      return;
+    }
     try {
       await _localNotifications.show(
         id: id,
