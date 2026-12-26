@@ -398,7 +398,8 @@ service cloud.firestore {
       allow get: if isAuthenticated() &&
                     resource != null &&
                     ((resource.data.consumed == false && resource.data.expiresAt > request.time) ||
-                     resource.data.hostUid == request.auth.uid);
+                     resource.data.hostUid == request.auth.uid ||
+                     ('consumedBy' in resource.data && resource.data.consumedBy == request.auth.uid));
       allow list: if false;
 
       // Host creates an unconsumed, short-lived invite for a pair they belong to.

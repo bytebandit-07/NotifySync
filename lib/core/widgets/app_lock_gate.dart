@@ -228,9 +228,13 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
       }
     } else if (!_initialLockChecked) {
       _initialLockChecked = true;
+      _isLocked = true;
+      _capabilityState = _CapabilityState.pending;
+      _pinError = null;
+      _pinInput = '';
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _isLockActive) {
-          _lockApp(autoPrompt: true);
+          _refreshAuthCapabilities(autoPrompt: true);
         }
       });
     }

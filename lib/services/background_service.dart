@@ -108,9 +108,10 @@ void onStart(ServiceInstance service) async {
 
   // Watch PEER's remoteMuted flag and incoming notifications for the active pairId.
   // Cancels previous listeners whenever pairId changes or becomes null.
-  void syncPairListeners({String? pairIdOverride}) {
+  void syncPairListeners({String? pairIdOverride, bool fromExplicitEvent = false}) {
     if (Firebase.apps.isEmpty) return;
-    final pairId = pairIdOverride ?? settingsRepo.getPairIdSync();
+    final pairId =
+        fromExplicitEvent ? pairIdOverride : (pairIdOverride ?? settingsRepo.getPairIdSync());
     if (pairId == subscribedPairId &&
         (cloudSub != null || peerMuteSub != null || pairId == null)) {
       return;
@@ -124,7 +125,10 @@ void onStart(ServiceInstance service) async {
     subscribedPairId = pairId;
 
     if (pairId == null || pairId.isEmpty) {
-      telemetryService.listenForRefreshCommands(pairIdOverride: null);
+      telemetryService.listenForRefreshCommands(
+        pairIdOverride: null,
+        fromExplicitEvent: true,
+      );
       return;
     }
 
@@ -182,7 +186,10 @@ void onStart(ServiceInstance service) async {
       onError: (_) {},
     );
 
-    telemetryService.listenForRefreshCommands(pairIdOverride: pairId);
+    telemetryService.listenForRefreshCommands(
+      pairIdOverride: pairId,
+      fromExplicitEvent: true,
+    );
   }
 
   // Receive live settings updates from the UI isolate so changes apply instantly.
@@ -200,11 +207,14 @@ void onStart(ServiceInstance service) async {
   });
 
   // Reset cloud listeners immediately when UI pairs or unpairs.
-  service.on('pairChanged').listen((event) {
+  service.on('pairChanged').listen((event) async {
     final nextPairId = event?['pairId'] as String?;
     recentSent.clear();
-    syncPairListeners(pairIdOverride: nextPairId);
-    if (nextPairId != null && nextPairId.isNotEmpty) {
+    if (nextPairId == null || nextPairId.isEmpty) {
+      await settingsRepo.clearPairMetadata();
+      syncPairListeners(pairIdOverride: null, fromExplicitEvent: true);
+    } else {
+      syncPairListeners(pairIdOverride: nextPairId, fromExplicitEvent: true);
       unawaited(telemetryService.uploadMyTelemetry());
     }
   });
@@ -290,6 +300,8 @@ void onStart(ServiceInstance service) async {
         if (recentSent.length > 30) {
           recentSent.removeLast();
         }
+        // Release dedup key before local/cloud I/O so offline retries never block future posts.
+        pendingKeys.remove(dedupKey);
 
         await syncEngine.recordLocalOutgoing(outgoing);
         service.invoke('notificationSynced', outgoing.toMap());

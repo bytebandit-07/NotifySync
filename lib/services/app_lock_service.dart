@@ -57,9 +57,13 @@ class AppLockService {
     final hash = await _hashPin(trimmed, salt);
     final record = jsonEncode({'salt': salt, 'hash': hash});
     await _secureStorage.write(key: _pinRecordKey, value: record);
-    // Clean up legacy split keys if present.
-    await _secureStorage.delete(key: _legacyPinSaltKey);
-    await _secureStorage.delete(key: _legacyPinHashKey);
+    // Best-effort cleanup of legacy split keys so a delete error never fails setPin().
+    try {
+      await _secureStorage.delete(key: _legacyPinSaltKey);
+    } catch (_) {}
+    try {
+      await _secureStorage.delete(key: _legacyPinHashKey);
+    } catch (_) {}
   }
 
   Future<Map<String, String>?> _readPinRecord() async {

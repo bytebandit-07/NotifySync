@@ -226,12 +226,15 @@ class PairingService {
 
     final data = inviteDoc.data()!;
     final consumed = data['consumed'] as bool? ?? false;
-    if (consumed) {
+    final consumedByMe = consumed && data['consumedBy'] == uid;
+    if (consumed && !consumedByMe) {
       throw StateError('This pairing code has already been used.');
     }
 
     final expTs = data['expiresAt'] as Timestamp?;
-    if (expTs != null && DateTime.now().isAfter(expTs.toDate())) {
+    if (!consumedByMe &&
+        expTs != null &&
+        DateTime.now().isAfter(expTs.toDate())) {
       throw StateError('This pairing code has expired.');
     }
 
@@ -252,6 +255,7 @@ class PairingService {
       deviceName: deviceName,
       inviteCode: normalized,
       overrideUid: uid,
+      alreadyConsumedByMe: consumedByMe,
     );
   }
 
@@ -261,6 +265,7 @@ class PairingService {
     required String deviceName,
     required String inviteCode,
     String? overrideUid,
+    bool alreadyConsumedByMe = false,
   }) async {
     final uid = overrideUid ?? await ensureSignedIn();
     final fcmToken = await _getFcmTokenSafe();
@@ -270,19 +275,36 @@ class PairingService {
     final pairRef = _db.collection('pairs').doc(pairId);
     final inviteRef = _db.collection('pairing_invites').doc(inviteCode);
 
-    // Atomic batch proves possession of the valid unconsumed invite code
-    // while joining the pair and marking the invite consumed in one transaction.
-    final batch = _db.batch();
-    batch.update(pairRef, {
-      'memberIds': FieldValue.arrayUnion([uid]),
-      'joinInviteCode': inviteCode,
-    });
-    batch.update(inviteRef, {
-      'consumed': true,
-      'consumedBy': uid,
-      'consumedAt': FieldValue.serverTimestamp(),
-    });
-    await batch.commit();
+    // Skip the invite-consume batch when resuming a join where this exact UID
+    // already consumed the invite (or already joined memberIds) before an interruption.
+    bool shouldRunJoinBatch = !alreadyConsumedByMe;
+    if (shouldRunJoinBatch) {
+      try {
+        final pairSnap = await pairRef.get();
+        final members = pairSnap.data()?['memberIds'];
+        if (members is List && members.contains(uid)) {
+          shouldRunJoinBatch = false;
+        }
+      } catch (_) {
+        // Non-member cannot read pair doc yet; proceed with atomic join batch.
+      }
+    }
+
+    if (shouldRunJoinBatch) {
+      // Atomic batch proves possession of the valid unconsumed invite code
+      // while joining the pair and marking the invite consumed in one transaction.
+      final batch = _db.batch();
+      batch.update(pairRef, {
+        'memberIds': FieldValue.arrayUnion([uid]),
+        'joinInviteCode': inviteCode,
+      });
+      batch.update(inviteRef, {
+        'consumed': true,
+        'consumedBy': uid,
+        'consumedAt': FieldValue.serverTimestamp(),
+      });
+      await batch.commit();
+    }
 
     // Now that caller is a pair member, create their device profile document.
     await pairRef.collection('devices').doc(uid).set({

@@ -107,9 +107,13 @@ class TelemetryService {
         .set(updateData, SetOptions(merge: true));
   }
 
-  void listenForRefreshCommands({String? pairIdOverride}) {
+  void listenForRefreshCommands({
+    String? pairIdOverride,
+    bool fromExplicitEvent = false,
+  }) {
     if (!_firebaseReady) return;
-    final pairId = pairIdOverride ?? _settings.getPairIdSync();
+    final pairId =
+        fromExplicitEvent ? pairIdOverride : (pairIdOverride ?? _settings.getPairIdSync());
     if (pairId == _subscribedPairId && (_refreshSub != null || pairId == null)) {
       return;
     }
