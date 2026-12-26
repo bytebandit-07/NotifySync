@@ -22,7 +22,7 @@ class UpdateInfo {
 class UpdateService {
   const UpdateService();
 
-  static const String currentVersion = '2.1.1';
+  static const String currentVersion = '2.1.2';
   static const String _repoSlug = 'bytebandit-07/NotifySync';
   static const String _releasesApiUrl =
       'https://api.github.com/repos/$_repoSlug/releases/latest';
