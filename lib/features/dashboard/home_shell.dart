@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gap/gap.dart';
 import 'package:notify_sync/core/theme/app_theme.dart';
 import 'package:notify_sync/features/dashboard/dashboard_tab.dart';
 import 'package:notify_sync/features/notifications/notifications_tab.dart';
 import 'package:notify_sync/features/settings/settings_tab.dart';
 import 'package:notify_sync/models/pair_models.dart';
 import 'package:notify_sync/services/app_providers.dart';
+import 'package:notify_sync/services/update_service.dart';
 
 class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
@@ -17,16 +21,20 @@ class HomeShell extends ConsumerStatefulWidget {
 class _HomeShellState extends ConsumerState<HomeShell>
     with WidgetsBindingObserver {
   int _currentIndex = 0;
+  StreamSubscription<void>? _updateTapSub;
+  bool _updateDialogOpen = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _syncTelemetry();
+    _syncTelemetry(force: true);
+    _bindUpdateNotificationTaps();
   }
 
   @override
   void dispose() {
+    _updateTapSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -34,14 +42,132 @@ class _HomeShellState extends ConsumerState<HomeShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _syncTelemetry();
+      _syncTelemetry(force: true);
     }
   }
 
-  void _syncTelemetry() {
+  void _syncTelemetry({bool force = false}) {
     final telemetry = ref.read(telemetryServiceProvider);
     telemetry.listenForRefreshCommands();
-    telemetry.uploadMyTelemetry().catchError((_) {});
+    telemetry.uploadMyTelemetry(force: force).catchError((_) {});
+  }
+
+  void _bindUpdateNotificationTaps() {
+    _updateTapSub = UpdateService.updateNotificationTappedStream.listen((_) {
+      _showUpdateDialogFromTap();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (UpdateService.consumePendingUpdateLaunch()) {
+        _showUpdateDialogFromTap();
+      }
+    });
+  }
+
+  Future<void> _showUpdateDialogFromTap() async {
+    if (_updateDialogOpen || !mounted) return;
+    _updateDialogOpen = true;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final info = await ref.read(updateServiceProvider).checkForUpdate();
+      if (!mounted || !info.hasUpdate) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) {
+          final bento = ctx.bento;
+          bool opening = false;
+          final targetUrl = info.downloadUrl.isNotEmpty
+              ? info.downloadUrl
+              : info.releaseUrl;
+          return StatefulBuilder(
+            builder: (ctx, setDialogState) => AlertDialog(
+              title: Text('Update available (v${info.latestVersion})'),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Installed: v${info.currentVersion}',
+                        style: TextStyle(
+                          color: bento.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const Gap(12),
+                      Text(
+                        info.releaseNotes.trim().isNotEmpty
+                            ? info.releaseNotes.trim()
+                            : 'Bug fixes and performance improvements.',
+                        style: TextStyle(
+                          color: bento.textPrimary,
+                          fontSize: 13,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: opening ? null : () => Navigator.pop(ctx),
+                  child: const Text('Later'),
+                ),
+                FilledButton.icon(
+                  onPressed: opening
+                      ? null
+                      : () async {
+                          setDialogState(() => opening = true);
+                          bool opened = false;
+                          try {
+                            opened = await ref
+                                .read(nativeDeviceBridgeProvider)
+                                .openUrl(targetUrl);
+                          } catch (_) {
+                            opened = false;
+                          }
+                          if (!ctx.mounted) return;
+                          if (opened) {
+                            Navigator.pop(ctx);
+                          } else {
+                            setDialogState(() => opening = false);
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content: Text('Could not open download link'),
+                              ),
+                            );
+                          }
+                        },
+                  icon: opening
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('Download Update'),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    } catch (_) {
+      if (mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Could not check for updates right now')),
+        );
+      }
+    } finally {
+      _updateDialogOpen = false;
+    }
   }
 
   void _openFeedTab() {

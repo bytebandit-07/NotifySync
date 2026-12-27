@@ -112,6 +112,15 @@ class NativeDeviceBridge {
     }
   }
 
+  Future<bool> isLocationServiceEnabled() async {
+    try {
+      return await _channel.invokeMethod<bool>('isLocationServiceEnabled') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> startFindMyDeviceRing({String? ringtoneUri}) async {
     try {
       return await _channel.invokeMethod<bool>(

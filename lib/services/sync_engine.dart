@@ -10,6 +10,18 @@ import 'package:notify_sync/models/device_role_mode.dart';
 import 'package:notify_sync/models/synced_notification.dart';
 import 'package:notify_sync/services/crypto_service.dart';
 import 'package:notify_sync/services/settings_repository.dart';
+import 'package:notify_sync/services/update_service.dart';
+
+/// A labeled group of notifications for 12-hour History display.
+class NotificationTimeBlock {
+  const NotificationTimeBlock({
+    required this.label,
+    required this.items,
+  });
+
+  final String label;
+  final List<SyncedNotification> items;
+}
 
 /// Pure, unit-testable notification filtering and retention helper.
 class NotificationFilterHelper {
@@ -132,6 +144,67 @@ class NotificationFilterHelper {
     final cutoff = (now ?? DateTime.now()).subtract(duration);
     return items.where((item) => !item.timestamp.isBefore(cutoff)).toList();
   }
+
+  /// Groups notifications into strictly 12-hour formatted time blocks for History.
+  static List<NotificationTimeBlock> groupBy12HourTimeBlocks(
+    List<SyncedNotification> items, {
+    DateTime? now,
+  }) {
+    if (items.isEmpty) return const [];
+    final reference = (now ?? DateTime.now()).toLocal();
+    final todayStart = DateTime(reference.year, reference.month, reference.day);
+    final yesterdayStart = todayStart.subtract(const Duration(days: 1));
+    final weekStart = todayStart.subtract(const Duration(days: 7));
+
+    final sorted = List<SyncedNotification>.from(items)
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
+    final grouped = <String, List<SyncedNotification>>{};
+    final order = <String>[];
+
+    void addToBucket(String label, SyncedNotification item) {
+      if (!grouped.containsKey(label)) {
+        grouped[label] = <SyncedNotification>[];
+        order.add(label);
+      }
+      grouped[label]!.add(item);
+    }
+
+    for (final item in sorted) {
+      final ts = item.timestamp.toLocal();
+      final age = reference.difference(ts);
+      String label;
+
+      if (!age.isNegative && age <= const Duration(minutes: 60)) {
+        label = 'New · Last Hour';
+      } else if (!ts.isBefore(todayStart)) {
+        final blockIndex = ts.hour ~/ 3; // 0..7 (3-hour blocks)
+        final startHour = blockIndex * 3;
+        final endHour = (startHour + 3) % 24;
+        label =
+            'Today · ${_formatHour12(startHour)} – ${_formatHour12(endHour)}';
+      } else if (!ts.isBefore(yesterdayStart)) {
+        label = 'Yesterday';
+      } else if (!ts.isBefore(weekStart)) {
+        label = 'Earlier This Week';
+      } else {
+        label = 'Older';
+      }
+
+      addToBucket(label, item);
+    }
+
+    return order
+        .map((label) => NotificationTimeBlock(label: label, items: grouped[label]!))
+        .toList(growable: false);
+  }
+
+  static String _formatHour12(int hour24) {
+    final normalized = hour24 % 24;
+    final period = normalized < 12 ? 'AM' : 'PM';
+    final h12 = normalized % 12 == 0 ? 12 : normalized % 12;
+    return '$h12:00 $period';
+  }
 }
 
 class SyncEngine {
@@ -194,7 +267,21 @@ class SyncEngine {
       android: AndroidInitializationSettings(_smallIconName),
     );
     try {
-      await _localNotifications.initialize(settings: initSettings);
+      await _localNotifications.initialize(
+        settings: initSettings,
+        onDidReceiveNotificationResponse: (response) {
+          if (response.payload == UpdateService.updateNotificationPayload) {
+            UpdateService.notifyUpdateNotificationTapped();
+          }
+        },
+      );
+      final launchDetails =
+          await _localNotifications.getNotificationAppLaunchDetails();
+      if (launchDetails?.didNotificationLaunchApp == true &&
+          launchDetails?.notificationResponse?.payload ==
+              UpdateService.updateNotificationPayload) {
+        UpdateService.markPendingUpdateLaunch();
+      }
       final androidPlugin = _localNotifications
           .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin>();
@@ -265,6 +352,65 @@ class SyncEngine {
 
   Future<void> clearLocalHistoryOnly() {
     return _runSerialized(() => _saveLocalHistory(const []));
+  }
+
+  Future<void> dismissNotification(String id, {bool dismissed = true}) {
+    return _runSerialized(() async {
+      final items = List<SyncedNotification>.from(await loadLocalHistory());
+      var changed = false;
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].id == id && items[i].isDismissed != dismissed) {
+          items[i] = items[i].copyWith(isDismissed: dismissed);
+          changed = true;
+          break;
+        }
+      }
+      if (changed) {
+        await _saveLocalHistory(items);
+      }
+    });
+  }
+
+  Future<void> dismissAllActive() {
+    return _runSerialized(() async {
+      final items = List<SyncedNotification>.from(await loadLocalHistory());
+      var changed = false;
+      for (var i = 0; i < items.length; i++) {
+        if (!items[i].isDismissed) {
+          items[i] = items[i].copyWith(isDismissed: true);
+          changed = true;
+        }
+      }
+      if (changed) {
+        await _saveLocalHistory(items);
+      }
+    });
+  }
+
+  Future<void> deleteNotificationPermanently(
+    String id, {
+    bool deleteFromCloud = false,
+  }) async {
+    await _runSerialized(() async {
+      final items = List<SyncedNotification>.from(await loadLocalHistory());
+      items.removeWhere((item) => item.id == id);
+      await _saveLocalHistory(items);
+    });
+
+    if (!deleteFromCloud) return;
+    final pairId = _settings.getPairIdSync() ?? await _settings.getPairId();
+    if (!_firebaseReady || pairId == null) return;
+
+    try {
+      await _db
+          .collection('pairs')
+          .doc(pairId)
+          .collection('notifications')
+          .doc(id)
+          .delete();
+    } catch (_) {
+      // Best-effort cloud single-item delete.
+    }
   }
 
   Future<void> uploadOutgoingNotification(SyncedNotification notification) async {

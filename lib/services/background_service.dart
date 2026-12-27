@@ -14,6 +14,7 @@ import 'package:notify_sync/services/native_device_bridge.dart';
 import 'package:notify_sync/services/settings_repository.dart';
 import 'package:notify_sync/services/sync_engine.dart';
 import 'package:notify_sync/services/telemetry_service.dart';
+import 'package:notify_sync/services/update_service.dart';
 import 'package:uuid/uuid.dart';
 
 const String _serviceChannelId = 'notifysync_foreground_service';
@@ -36,6 +37,11 @@ Future<void> initializeService() async {
       settings: const InitializationSettings(
         android: AndroidInitializationSettings(_smallIconName),
       ),
+      onDidReceiveNotificationResponse: (response) {
+        if (response.payload == UpdateService.updateNotificationPayload) {
+          UpdateService.notifyUpdateNotificationTapped();
+        }
+      },
     );
     await localNotifications
         .resolvePlatformSpecificImplementation<
@@ -105,6 +111,9 @@ void onStart(ServiceInstance service) async {
   StreamSubscription? peerMuteSub;
   Timer? heartbeatTimer;
   Timer? cleanupTimer;
+  Timer? updateCheckTimer;
+  Timer? startupUpdateTimer;
+  const updateService = UpdateService();
 
   // Watch PEER's remoteMuted flag and incoming notifications for the active pairId.
   // Cancels previous listeners whenever pairId changes or becomes null.
@@ -229,8 +238,8 @@ void onStart(ServiceInstance service) async {
   syncPairListeners();
   unawaited(telemetryService.uploadMyTelemetry());
 
-  // Periodic telemetry heartbeat (every 5 minutes).
-  heartbeatTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+  // Periodic telemetry heartbeat (every 15 minutes for better battery life).
+  heartbeatTimer = Timer.periodic(const Duration(minutes: 15), (_) {
     unawaited(telemetryService.uploadMyTelemetry());
     syncPairListeners();
   });
@@ -238,6 +247,18 @@ void onStart(ServiceInstance service) async {
   // Periodic retention cleanup (every 1 hour).
   cleanupTimer = Timer.periodic(const Duration(hours: 1), (_) {
     unawaited(syncEngine.runRetentionCleanup());
+  });
+
+  // Automatic update check: once 20s after service start, then every 6 hours.
+  startupUpdateTimer = Timer(const Duration(seconds: 20), () {
+    unawaited(
+      updateService.checkAndNotifyIfAvailable(settingsRepo: settingsRepo),
+    );
+  });
+  updateCheckTimer = Timer.periodic(const Duration(hours: 6), (_) {
+    unawaited(
+      updateService.checkAndNotifyIfAvailable(settingsRepo: settingsRepo),
+    );
   });
 
   // Listen for outgoing Android notifications.
@@ -318,6 +339,8 @@ void onStart(ServiceInstance service) async {
   service.on('stopService').listen((_) async {
     heartbeatTimer?.cancel();
     cleanupTimer?.cancel();
+    updateCheckTimer?.cancel();
+    startupUpdateTimer?.cancel();
     await notifSub?.cancel();
     await cloudSub?.cancel();
     await peerMuteSub?.cancel();

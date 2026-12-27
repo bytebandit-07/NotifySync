@@ -13,6 +13,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.location.LocationManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -185,6 +186,10 @@ class DeviceTelemetryPlugin :
 
             "isNotificationListenerEnabled" -> {
                 result.success(isNotificationListenerEnabled())
+            }
+
+            "isLocationServiceEnabled" -> {
+                result.success(isLocationServiceEnabled())
             }
 
             "startFindMyDeviceRing" -> {
@@ -872,6 +877,26 @@ class DeviceTelemetryPlugin :
             }
         }
         return true
+    }
+
+    private fun isLocationServiceEnabled(): Boolean {
+        return try {
+            val lm = applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                lm.isLocationEnabled
+            } else {
+                @Suppress("DEPRECATION")
+                val mode = Settings.Secure.getInt(
+                    applicationContext.contentResolver,
+                    Settings.Secure.LOCATION_MODE,
+                    Settings.Secure.LOCATION_MODE_OFF
+                )
+                mode != Settings.Secure.LOCATION_MODE_OFF
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun isNotificationListenerEnabled(): Boolean {

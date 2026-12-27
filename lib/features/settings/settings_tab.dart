@@ -25,6 +25,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
   bool _postNotificationsGranted = false;
   bool _phoneStateGranted = false;
   bool _locationGranted = false;
+  bool _locationServiceEnabled = true;
   bool _hasPin = false;
   bool _checkingUpdate = false;
 
@@ -53,11 +54,11 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
     bool notifPerm = false;
     bool phonePerm = false;
     bool locationPerm = false;
+    bool locationEnabled = true;
     bool hasPin = false;
+    final bridge = ref.read(nativeDeviceBridgeProvider);
     try {
-      listener = await ref
-          .read(nativeDeviceBridgeProvider)
-          .isNotificationListenerEnabled();
+      listener = await bridge.isNotificationListenerEnabled();
     } catch (_) {}
     try {
       notifPerm = await Permission.notification.isGranted;
@@ -66,7 +67,12 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       phonePerm = await Permission.phone.isGranted;
     } catch (_) {}
     try {
-      locationPerm = await Permission.locationWhenInUse.isGranted;
+      final whenInUse = await Permission.locationWhenInUse.isGranted;
+      final always = await Permission.locationAlways.isGranted;
+      locationPerm = whenInUse || always;
+    } catch (_) {}
+    try {
+      locationEnabled = await bridge.isLocationServiceEnabled();
     } catch (_) {}
     try {
       hasPin = await ref.read(appLockServiceProvider).hasPin();
@@ -77,6 +83,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
       _postNotificationsGranted = notifPerm;
       _phoneStateGranted = phonePerm;
       _locationGranted = locationPerm;
+      _locationServiceEnabled = locationEnabled;
       _hasPin = hasPin;
     });
   }
@@ -397,16 +404,39 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
 
   Future<void> _requestLocationPermission() async {
     final messenger = ScaffoldMessenger.of(context);
+    final bridge = ref.read(nativeDeviceBridgeProvider);
     try {
-      final status = await Permission.locationWhenInUse.request();
+      final whenInUse = await Permission.locationWhenInUse.request();
+      bool granted = whenInUse.isGranted;
+      if (whenInUse.isGranted) {
+        try {
+          final always = await Permission.locationAlways.request();
+          granted = whenInUse.isGranted || always.isGranted;
+        } catch (_) {}
+      }
+      bool serviceEnabled = true;
+      try {
+        serviceEnabled = await bridge.isLocationServiceEnabled();
+      } catch (_) {}
+
+      ref
+          .read(telemetryServiceProvider)
+          .uploadMyTelemetry(force: true)
+          .catchError((_) {});
+
       if (!mounted) return;
-      setState(() => _locationGranted = status.isGranted);
+      setState(() {
+        _locationGranted = granted;
+        _locationServiceEnabled = serviceEnabled;
+      });
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            status.isGranted
-                ? 'Wi-Fi network name permission granted'
-                : 'Permission denied — enable it in device Settings',
+            !granted
+                ? 'Permission denied — enable it in device Settings'
+                : !serviceEnabled
+                    ? 'Enable phone Location toggle to display Wi-Fi name'
+                    : 'Wi-Fi network name permission granted',
           ),
         ),
       );
@@ -800,10 +830,14 @@ class _SettingsTabState extends ConsumerState<SettingsTab>
                 ),
                 _SettingsRow(
                   title: 'Wi-Fi network name',
-                  subtitle: 'Show the connected Wi-Fi name on Dashboard',
+                  subtitle: (_locationGranted && !_locationServiceEnabled)
+                      ? 'Enable phone Location toggle to display Wi-Fi name'
+                      : 'Show the connected Wi-Fi name on Dashboard',
                   trailing: _PermissionStatus(
-                    granted: _locationGranted,
-                    label: _locationGranted ? 'Granted' : 'Allow',
+                    granted: _locationGranted && _locationServiceEnabled,
+                    label: !_locationGranted
+                        ? 'Allow'
+                        : (!_locationServiceEnabled ? 'GPS Off' : 'Granted'),
                   ),
                   onTap: _requestLocationPermission,
                 ),
@@ -1204,7 +1238,8 @@ class _PermissionStatus extends StatelessWidget {
   }
 }
 
-/// Animated liquid-aurora developer nameplate linking to the author's GitHub.
+/// Horizontal Red & Black GitHub nameplate featuring a continuously rotating
+/// crimson-red sweep-gradient ring strip around the author handle.
 class _AnimatedGithubNameplate extends StatefulWidget {
   final String username;
   final VoidCallback onTap;
@@ -1228,7 +1263,7 @@ class _AnimatedGithubNameplateState extends State<_AnimatedGithubNameplate>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 8),
+      duration: const Duration(milliseconds: 4800),
     );
   }
 
@@ -1239,7 +1274,7 @@ class _AnimatedGithubNameplateState extends State<_AnimatedGithubNameplate>
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     if (disableAnims) {
       if (_controller.isAnimating) _controller.stop();
-      _controller.value = 0.25;
+      _controller.value = 0.0;
     } else if (!_controller.isAnimating) {
       _controller.repeat();
     }
@@ -1253,208 +1288,277 @@ class _AnimatedGithubNameplateState extends State<_AnimatedGithubNameplate>
 
   @override
   Widget build(BuildContext context) {
-    final bento = context.bento;
-    final radius = BorderRadius.circular(20);
+    final radius = BorderRadius.circular(24);
+    const matteBlack = Color(0xFF0D0D0F);
+    const redBright = Color(0xFFFF1F40);
 
     return Container(
-      height: 88,
+      height: 92,
       decoration: BoxDecoration(
+        color: matteBlack,
         borderRadius: radius,
         border: Border.all(
-          color: bento.isDark
-              ? Colors.white.withValues(alpha: 0.14)
-              : bento.border,
+          color: const Color(0xFF232329),
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF0F172A)
-                .withValues(alpha: bento.isDark ? 0.35 : 0.16),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: Colors.black.withValues(alpha: 0.55),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (context, _) => CustomPaint(
-                painter: _AuroraMeshPainter(progress: _controller.value),
-              ),
-            ),
-          ),
-          // Subtle frosted readability scrim on the left side behind text
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [
-                    const Color(0xFF0B1120).withValues(alpha: 0.55),
-                    const Color(0xFF0B1120).withValues(alpha: 0.18),
-                  ],
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Stack(
+          children: [
+            // Rotating 360-degree crimson-red ring strip
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: _controller,
+                builder: (context, _) => CustomPaint(
+                  painter: _RotatingCrimsonRingPainter(
+                    progress: _controller.value,
+                  ),
                 ),
               ),
             ),
-          ),
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: widget.onTap,
-              borderRadius: radius,
-              splashColor: Colors.white.withValues(alpha: 0.12),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
-                  children: [
-                    const SizedBox(
-                      width: 34,
-                      height: 34,
-                      child: CustomPaint(
-                        painter: _GithubMarkPainter(color: Colors.white),
-                      ),
-                    ),
-                    const Gap(16),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Made by',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.72),
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                          const Gap(1),
-                          Text(
-                            widget.username,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.2,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            'github.com/${widget.username}',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.6),
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.north_east_rounded,
-                      color: Colors.white.withValues(alpha: 0.75),
-                      size: 18,
-                    ),
-                  ],
+            // Matte black left-side readability scrim
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    stops: [0.0, 0.48, 0.68],
+                    colors: [
+                      Color(0xF20D0D0F),
+                      Color(0xC80D0D0F),
+                      Color(0x000D0D0F),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+            // Subtle top inner glass hairline
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Colors.white.withValues(alpha: 0.14),
+                      redBright.withValues(alpha: 0.35),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Subtle crimson outer hairline border accent
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    border: Border.all(
+                      color: redBright.withValues(alpha: 0.22),
+                      width: 1,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: widget.onTap,
+                borderRadius: radius,
+                splashColor: redBright.withValues(alpha: 0.16),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF141418),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: redBright.withValues(alpha: 0.45),
+                            width: 1,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: redBright.withValues(alpha: 0.22),
+                              blurRadius: 12,
+                            ),
+                          ],
+                        ),
+                        alignment: Alignment.center,
+                        child: const SizedBox(
+                          width: 26,
+                          height: 26,
+                          child: CustomPaint(
+                            painter: _GithubMarkPainter(color: Colors.white),
+                          ),
+                        ),
+                      ),
+                      const Gap(15),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'MADE BY',
+                              style: TextStyle(
+                                color: Color(0xFFA1A1AA),
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 1.4,
+                              ),
+                            ),
+                            const Gap(2),
+                            Text(
+                              widget.username,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              'github.com/${widget.username}',
+                              style: const TextStyle(
+                                color: Color(0xFFA1A1AA),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: matteBlack.withValues(alpha: 0.78),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: redBright.withValues(alpha: 0.5),
+                            width: 1,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.north_east_rounded,
+                          color: Colors.white,
+                          size: 16,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _AuroraMeshPainter extends CustomPainter {
+class _RotatingCrimsonRingPainter extends CustomPainter {
   final double progress;
 
-  const _AuroraMeshPainter({required this.progress});
+  const _RotatingCrimsonRingPainter({required this.progress});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final t = progress * math.pi * 2;
-    final rect = Offset.zero & size;
+    final center = Offset(size.width * 0.62, size.height * 0.50);
+    final orbitDiameter = size.width * 1.05;
+    final ringRadius = (orbitDiameter * 0.72) / 2;
+    const stripWidth = 44.0;
+    final ringRect = Rect.fromCircle(center: center, radius: ringRadius);
+    final rotation = progress * math.pi * 2;
 
-    // Deep indigo-obsidian base
-    final basePaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
+    const matteBlack = Color(0xFF0D0D0F);
+    const redBright = Color(0xFFFF1F40);
+    const redGlow = Color(0xFFFF4D6A);
+    const redVelvet = Color(0xFFB80D26);
+    const redDeep = Color(0xFF5C0613);
+
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(rotation);
+    canvas.translate(-center.dx, -center.dy);
+
+    // 1. Soft crimson glow behind the rotating strip
+    final glowPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stripWidth * 1.45
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18)
+      ..shader = const SweepGradient(
         colors: [
-          Color(0xFF0E1B36),
-          Color(0xFF172546),
-          Color(0xFF0D1426),
+          Color(0x8CFF1F40),
+          Color(0x47B80D26),
+          Color(0x000D0D0F),
+          Color(0x4DB80D26),
+          Color(0x8CFF1F40),
         ],
-      ).createShader(rect);
-    canvas.drawRect(rect, basePaint);
+        stops: [0.0, 0.24, 0.52, 0.80, 1.0],
+      ).createShader(ringRect);
+    canvas.drawCircle(center, ringRadius, glowPaint);
 
-    void drawOrb(Offset center, double radius, Color color, double alpha) {
-      final paint = Paint()
-        ..shader = RadialGradient(
-          colors: [
-            color.withValues(alpha: alpha),
-            color.withValues(alpha: alpha * 0.35),
-            color.withValues(alpha: 0),
-          ],
-          stops: const [0.0, 0.55, 1.0],
-        ).createShader(Rect.fromCircle(center: center, radius: radius));
-      canvas.drawCircle(center, radius, paint);
-    }
+    // 2. Main velvety crimson-red sweep-gradient strip ring
+    final mainPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stripWidth
+      ..shader = SweepGradient(
+        colors: [
+          redBright.withValues(alpha: 0.96),
+          redVelvet.withValues(alpha: 0.92),
+          redDeep.withValues(alpha: 0.25),
+          matteBlack.withValues(alpha: 0.0),
+          redDeep.withValues(alpha: 0.12),
+          redVelvet.withValues(alpha: 0.88),
+          redBright.withValues(alpha: 0.96),
+        ],
+        stops: const [0.0, 0.18, 0.36, 0.50, 0.68, 0.85, 1.0],
+      ).createShader(ringRect);
+    canvas.drawCircle(center, ringRadius, mainPaint);
 
-    // Soft rose-crimson cloud drifting across right-center
-    drawOrb(
-      Offset(
-        size.width * (0.64 + 0.14 * math.sin(t)),
-        size.height * (0.36 + 0.22 * math.cos(t)),
-      ),
-      size.width * 0.44,
-      const Color(0xFFE15B70),
-      0.62,
-    );
+    // 3. Crisp inner razor crimson highlight edge
+    final rimRadius = ringRadius - stripWidth * 0.46;
+    final rimPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..shader = SweepGradient(
+        colors: [
+          redGlow.withValues(alpha: 0.90),
+          redBright.withValues(alpha: 0.45),
+          matteBlack.withValues(alpha: 0.0),
+          matteBlack.withValues(alpha: 0.0),
+          redBright.withValues(alpha: 0.70),
+          redGlow.withValues(alpha: 0.90),
+        ],
+        stops: const [0.0, 0.20, 0.45, 0.78, 0.92, 1.0],
+      ).createShader(Rect.fromCircle(center: center, radius: rimRadius));
+    canvas.drawCircle(center, rimRadius, rimPaint);
 
-    // Cool pearl-mist plume sweeping through top-right
-    drawOrb(
-      Offset(
-        size.width * (0.86 + 0.08 * math.cos(t * 1.0 + 0.8)),
-        size.height * (0.28 + 0.25 * math.sin(t)),
-      ),
-      size.width * 0.38,
-      const Color(0xFFF1F5F9),
-      0.46,
-    );
-
-    // Electric blue tide on bottom-left
-    drawOrb(
-      Offset(
-        size.width * (0.18 + 0.12 * math.cos(t)),
-        size.height * (0.78 + 0.16 * math.sin(t + 1.2)),
-      ),
-      size.width * 0.42,
-      const Color(0xFF3B82F6),
-      0.42,
-    );
-
-    // Subtle neon-green pulse accent on far right bottom
-    drawOrb(
-      Offset(
-        size.width * (0.90 + 0.05 * math.sin(t * 2)),
-        size.height * (0.88 + 0.10 * math.cos(t)),
-      ),
-      size.width * 0.26,
-      const Color(0xFF35E067),
-      0.22,
-    );
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant _AuroraMeshPainter oldDelegate) {
+  bool shouldRepaint(covariant _RotatingCrimsonRingPainter oldDelegate) {
     return oldDelegate.progress != progress;
   }
 }

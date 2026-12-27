@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:notify_sync/core/app_icon_widget.dart';
 import 'package:notify_sync/core/theme/app_theme.dart';
 import 'package:notify_sync/core/widgets/bento_card.dart';
+import 'package:notify_sync/features/notifications/notification_history_screen.dart';
 import 'package:notify_sync/models/synced_notification.dart';
 import 'package:notify_sync/services/app_providers.dart';
 
@@ -28,65 +29,53 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
     super.dispose();
   }
 
-  Future<void> _showClearHistoryDialog() async {
-    final bento = context.bento;
+  Future<void> _archiveNotification(SyncedNotification item) async {
     final messenger = ScaffoldMessenger.of(context);
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Clear Notification History'),
-        content: const Text(
-          'Choose whether to remove notifications only from this phone or also delete synced copies from the cloud.',
+    final engine = ref.read(syncEngineProvider);
+    await engine.dismissNotification(item.id, dismissed: true);
+    if (!mounted) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 3),
+        content: const Text('Moved to History'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () {
+            engine.dismissNotification(item.id, dismissed: false);
+          },
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          OutlinedButton(
-            onPressed: () => Navigator.pop(ctx, 'local'),
-            child: const Text('Local Only'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: bento.red,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, 'cloud'),
-            child: const Text('Local + Cloud'),
-          ),
-        ],
       ),
     );
+  }
 
-    if (choice == null || !mounted) return;
+  Future<void> _clearAllActive() async {
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      await ref
-          .read(syncEngineProvider)
-          .clearHistory(clearCloud: choice == 'cloud');
-      if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              choice == 'cloud'
-                  ? 'Local and cloud history cleared'
-                  : 'Local history cleared',
-            ),
-          ),
-        );
-      }
+      await ref.read(syncEngineProvider).dismissAllActive();
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        const SnackBar(content: Text('All notifications moved to History')),
+      );
     } catch (e) {
-      if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(content: Text('Could not clear history: $e')),
-        );
-      }
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not clear feed: $e')),
+      );
     }
   }
 
-  List<SyncedNotification> _applyFilters(List<SyncedNotification> items) {
+  void _openHistory() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const NotificationHistoryScreen()),
+    );
+  }
+
+  List<SyncedNotification> _applyFilters(List<SyncedNotification> activeItems) {
     final q = _query.trim().toLowerCase();
-    return items.where((item) {
+    return activeItems.where((item) {
       if (_filter == _FeedFilter.fromPeer && !item.isIncoming) return false;
       if (_filter == _FeedFilter.sentByMe && item.isIncoming) return false;
       if (q.isEmpty) return true;
@@ -100,6 +89,8 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
   Widget build(BuildContext context) {
     final bento = context.bento;
     final feedAsync = ref.watch(notificationFeedProvider);
+    final hasActive =
+        feedAsync.valueOrNull?.any((n) => !n.isDismissed) ?? false;
 
     return Scaffold(
       backgroundColor: bento.bg,
@@ -130,11 +121,31 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
                       boxShadow: bento.cardShadows,
                     ),
                     child: IconButton(
-                      tooltip: 'Clear History',
-                      onPressed: _showClearHistoryDialog,
+                      tooltip: 'Notification History',
+                      onPressed: _openHistory,
                       icon: Icon(
-                        Icons.delete_outline_rounded,
+                        Icons.history_rounded,
                         color: bento.textSecondary,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                  const Gap(8),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: bento.card,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: bento.border),
+                      boxShadow: bento.cardShadows,
+                    ),
+                    child: IconButton(
+                      tooltip: 'Clear Feed',
+                      onPressed: hasActive ? _clearAllActive : null,
+                      icon: Icon(
+                        Icons.done_all_rounded,
+                        color: hasActive
+                            ? bento.textSecondary
+                            : bento.dim.withValues(alpha: 0.45),
                         size: 20,
                       ),
                     ),
@@ -197,7 +208,9 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
             Expanded(
               child: feedAsync.when(
                 data: (allItems) {
-                  final filtered = _applyFilters(allItems);
+                  final activeItems =
+                      allItems.where((item) => !item.isDismissed).toList();
+                  final filtered = _applyFilters(activeItems);
                   return RefreshIndicator(
                     color: bento.blueBright,
                     backgroundColor: bento.cardAlt,
@@ -219,8 +232,8 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
                               ),
                               const Gap(12),
                               Text(
-                                allItems.isEmpty
-                                    ? 'No synced notifications yet'
+                                activeItems.isEmpty
+                                    ? 'All caught up'
                                     : 'No notifications match your filter',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
@@ -229,14 +242,43 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
+                              if (allItems.isNotEmpty &&
+                                  activeItems.isEmpty) ...[
+                                const Gap(10),
+                                Center(
+                                  child: TextButton.icon(
+                                    onPressed: _openHistory,
+                                    icon: const Icon(
+                                      Icons.history_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text('View History'),
+                                  ),
+                                ),
+                              ],
                             ],
                           )
                         : ListView.separated(
                             padding: const EdgeInsets.fromLTRB(16, 2, 16, 110),
                             itemCount: filtered.length,
                             separatorBuilder: (_, _) => const Gap(10),
-                            itemBuilder: (context, index) =>
-                                _NotificationCard(item: filtered[index]),
+                            itemBuilder: (context, index) {
+                              final item = filtered[index];
+                              return Dismissible(
+                                key: ValueKey('active_${item.id}'),
+                                direction: DismissDirection.horizontal,
+                                background: _ArchiveReveal(
+                                  alignment: Alignment.centerLeft,
+                                  color: bento.blueBright,
+                                ),
+                                secondaryBackground: _ArchiveReveal(
+                                  alignment: Alignment.centerRight,
+                                  color: bento.blueBright,
+                                ),
+                                onDismissed: (_) => _archiveNotification(item),
+                                child: _NotificationCard(item: item),
+                              );
+                            },
                           ),
                   );
                 },
@@ -255,6 +297,41 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ArchiveReveal extends StatelessWidget {
+  final Alignment alignment;
+  final Color color;
+
+  const _ArchiveReveal({required this.alignment, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      alignment: alignment,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: color.withValues(alpha: 0.42)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.archive_outlined, color: color, size: 20),
+          const Gap(6),
+          Text(
+            'Archive',
+            style: TextStyle(
+              color: color,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -289,9 +366,7 @@ class _GlowFilterPill extends StatelessWidget {
                 : bento.card,
             borderRadius: BorderRadius.circular(11),
             border: Border.all(
-              color: selected
-                  ? accent.withValues(alpha: 0.65)
-                  : bento.border,
+              color: selected ? accent.withValues(alpha: 0.65) : bento.border,
             ),
           ),
           child: Text(
@@ -324,8 +399,8 @@ class _NotificationCard extends StatelessWidget {
         localTime.month == now.month &&
         localTime.day == now.day;
     final formattedTime = isToday
-        ? DateFormat('HH:mm').format(localTime)
-        : DateFormat('MMM d, HH:mm').format(localTime);
+        ? DateFormat('h:mm a').format(localTime)
+        : DateFormat('MMM d, h:mm a').format(localTime);
 
     final badgeColor = item.isIncoming ? bento.blueBright : bento.green;
 

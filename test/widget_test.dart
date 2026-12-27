@@ -9,6 +9,7 @@ import 'package:notify_sync/core/widgets/animated_battery_meter.dart';
 import 'package:notify_sync/core/widgets/kinetic_splash_screen.dart';
 import 'package:notify_sync/core/widgets/notify_sync_logo.dart';
 import 'package:notify_sync/features/dashboard/home_shell.dart';
+import 'package:notify_sync/features/notifications/notification_history_screen.dart';
 import 'package:notify_sync/features/pairing/pairing_screen.dart';
 import 'package:notify_sync/main.dart';
 import 'package:notify_sync/models/device_role_mode.dart';
@@ -136,6 +137,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('All'), findsOneWidget);
     expect(find.text('On my way!'), findsWidgets);
+    expect(find.byIcon(Icons.history_rounded), findsOneWidget);
+
+    // Open NotificationHistoryScreen and verify it renders cleanly.
+    await tester.tap(find.byIcon(Icons.history_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(NotificationHistoryScreen), findsOneWidget);
+    expect(find.text('On my way!'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    // Navigate back to Feed tab and let the pop transition finish completely.
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(NotificationHistoryScreen), findsNothing);
 
     // Navigate to Settings tab.
     await tester.tap(find.text('Settings'));
@@ -150,6 +166,16 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Permissions & Background'), findsOneWidget);
+    // Scroll down to verify the Red & Black Rotating Ring GitHub nameplate.
+    await tester.scrollUntilVisible(
+      find.text('bytebandit-07'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('MADE BY'), findsOneWidget);
+    expect(find.text('bytebandit-07'), findsOneWidget);
+    expect(find.text('github.com/bytebandit-07'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('NotifySyncLogo renders bare and badge variants cleanly',

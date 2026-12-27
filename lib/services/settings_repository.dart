@@ -218,6 +218,7 @@ class SettingsRepository {
   static const String kMyDeviceId = 'my_device_id';
   static const String kRoomKeyCache = 'room_key_cache';
   static const String kPairCompleted = 'pair_completed';
+  static const String _kLastNotifiedUpdateVersion = 'last_notified_update_version';
 
   Future<Box<dynamic>> _openBox() async {
     if (Hive.isBoxOpen(boxName)) {
@@ -394,6 +395,17 @@ class SettingsRepository {
     if (trimmed.isEmpty) return;
     final box = await _openBox();
     await box.put(_kDeviceName, trimmed);
+  }
+
+  Future<String?> getLastNotifiedUpdateVersion() async {
+    final box = await _openBox();
+    final val = box.get(_kLastNotifiedUpdateVersion) as String?;
+    return (val != null && val.trim().isNotEmpty) ? val.trim() : null;
+  }
+
+  Future<void> setLastNotifiedUpdateVersion(String version) async {
+    final box = await _openBox();
+    await box.put(_kLastNotifiedUpdateVersion, version.trim());
   }
 }
 

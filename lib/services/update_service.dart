@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:notify_sync/services/settings_repository.dart';
 
 class UpdateInfo {
   const UpdateInfo({
@@ -22,7 +26,12 @@ class UpdateInfo {
 class UpdateService {
   const UpdateService();
 
-  static const String currentVersion = '2.1.2';
+  static const String currentVersion = '2.2.0';
+  static const String updateNotificationPayload = 'open_update_dialog';
+  static const String _updateChannelId = 'notifysync_app_updates';
+  static const int _updateNotificationId = 9201;
+  static const String _smallIconName = 'ic_stat_notifysync';
+
   static const String _repoSlug = 'bytebandit-07/NotifySync';
   static const String _releasesApiUrl =
       'https://api.github.com/repos/$_repoSlug/releases/latest';
@@ -31,6 +40,30 @@ class UpdateService {
   static const String _fallbackReleaseUrl =
       'https://github.com/$_repoSlug/releases';
   static const Duration _timeout = Duration(seconds: 10);
+
+  static final StreamController<void> _updateTapController =
+      StreamController<void>.broadcast();
+  static bool _pendingUpdateLaunch = false;
+
+  static Stream<void> get updateNotificationTappedStream =>
+      _updateTapController.stream;
+
+  static void notifyUpdateNotificationTapped() {
+    _pendingUpdateLaunch = true;
+    if (!_updateTapController.isClosed) {
+      _updateTapController.add(null);
+    }
+  }
+
+  static void markPendingUpdateLaunch() {
+    _pendingUpdateLaunch = true;
+  }
+
+  static bool consumePendingUpdateLaunch() {
+    final pending = _pendingUpdateLaunch;
+    _pendingUpdateLaunch = false;
+    return pending;
+  }
 
   /// Compares two semver strings (ignoring leading 'v' and build '+N' suffix).
   /// Returns true when [latest] is strictly newer than [current].
@@ -103,12 +136,9 @@ class UpdateService {
         // Fall back to rate-limit-free GitHub web redirect on 403/429/5xx.
         if (response.statusCode == HttpStatus.forbidden ||
             response.statusCode == HttpStatus.tooManyRequests ||
-            response.statusCode >= 500) {
-          await response.drain<void>().timeout(_timeout);
-          return await _checkViaRedirect(client);
-        }
-
-        if (response.statusCode < 200 || response.statusCode >= 300) {
+            response.statusCode >= 500 ||
+            response.statusCode < 200 ||
+            response.statusCode >= 300) {
           await response.drain<void>().timeout(_timeout);
           return await _checkViaRedirect(client);
         }
@@ -156,6 +186,66 @@ class UpdateService {
       }
     } finally {
       client.close(force: true);
+    }
+  }
+
+  /// Checks for a new release and posts notification [9201] at most once per
+  /// release version. Tapping opens the Update Available dialog via payload.
+  Future<UpdateInfo?> checkAndNotifyIfAvailable({
+    required SettingsRepository settingsRepo,
+    FlutterLocalNotificationsPlugin? localNotifications,
+  }) async {
+    try {
+      final info = await checkForUpdate();
+      if (!info.hasUpdate) return info;
+
+      final lastNotified = await settingsRepo.getLastNotifiedUpdateVersion();
+      if (lastNotified == info.latestVersion) return info;
+
+      final plugin = localNotifications ?? FlutterLocalNotificationsPlugin();
+      await plugin.initialize(
+        settings: const InitializationSettings(
+          android: AndroidInitializationSettings(_smallIconName),
+        ),
+        onDidReceiveNotificationResponse: (response) {
+          if (response.payload == updateNotificationPayload) {
+            notifyUpdateNotificationTapped();
+          }
+        },
+      );
+      await plugin
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>()
+          ?.createNotificationChannel(
+            const AndroidNotificationChannel(
+              _updateChannelId,
+              'App Updates',
+              description: 'Alerts when a new NotifySync release is available',
+              importance: Importance.defaultImportance,
+            ),
+          );
+      await plugin.show(
+        id: _updateNotificationId,
+        title: 'NotifySync Update Available (v${info.latestVersion})',
+        body: 'Tap to view changes and download the latest update.',
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            _updateChannelId,
+            'App Updates',
+            channelDescription:
+                'Alerts when a new NotifySync release is available',
+            icon: _smallIconName,
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+          ),
+        ),
+        payload: updateNotificationPayload,
+      );
+
+      await settingsRepo.setLastNotifiedUpdateVersion(info.latestVersion);
+      return info;
+    } catch (_) {
+      return null;
     }
   }
 

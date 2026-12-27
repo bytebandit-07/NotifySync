@@ -119,7 +119,7 @@ class _DashboardTabState extends ConsumerState<DashboardTab>
     final messenger = ScaffoldMessenger.of(context);
     try {
       await Future.wait([
-        ref.read(telemetryServiceProvider).uploadMyTelemetry(),
+        ref.read(telemetryServiceProvider).uploadMyTelemetry(force: true),
         ref.read(pairingServiceProvider).requestPeerStatusRefresh(),
       ]);
       if (mounted) {
@@ -856,7 +856,7 @@ class _PeerStatusCard extends StatelessWidget {
     if (diff.inSeconds < 60) return 'Just now';
     if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
     if (diff.inHours < 24) return '${diff.inHours}h ago';
-    return DateFormat('MMM d, HH:mm').format(lastSeen.toLocal());
+    return DateFormat('MMM d, h:mm a').format(lastSeen.toLocal());
   }
 
   @override
@@ -1389,7 +1389,7 @@ class _RecentNotificationsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bento = context.bento;
-    final recent = items.take(3).toList();
+    final recent = items.where((item) => !item.isDismissed).take(3).toList();
 
     return BentoCard(
       glowColor: bento.blue,
@@ -1494,7 +1494,7 @@ class _RecentNotificationRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bento = context.bento;
-    final timeStr = DateFormat('HH:mm').format(notification.timestamp.toLocal());
+    final timeStr = DateFormat('h:mm a').format(notification.timestamp.toLocal());
 
     return InkWell(
       onTap: onTap,

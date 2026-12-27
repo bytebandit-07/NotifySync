@@ -1,7 +1,7 @@
 name: notify_sync
 description: "NotifySync v2 - Encrypted cross-device two-way notification sync and telemetry."
 publish_to: 'none'
-version: 2.1.2+4
+version: 2.2.0+5
 
 environment:
   sdk: '>=3.10.0 <4.0.0'

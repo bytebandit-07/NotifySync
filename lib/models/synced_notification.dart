@@ -10,6 +10,7 @@ class SyncedNotification {
     required this.timestamp,
     required this.isIncoming,
     this.isRead = false,
+    this.isDismissed = false,
   });
 
   final String id;
@@ -22,6 +23,7 @@ class SyncedNotification {
   final DateTime timestamp;
   final bool isIncoming;
   final bool isRead;
+  final bool isDismissed;
 
   Map<String, dynamic> toMap() {
     return {
@@ -35,6 +37,7 @@ class SyncedNotification {
       'timestamp': timestamp.toUtc().toIso8601String(),
       'isIncoming': isIncoming,
       'isRead': isRead,
+      'isDismissed': isDismissed,
     };
   }
 
@@ -44,7 +47,8 @@ class SyncedNotification {
     if (rawTime is DateTime) {
       parsedTime = rawTime.toLocal();
     } else if (rawTime is int) {
-      parsedTime = DateTime.fromMillisecondsSinceEpoch(rawTime, isUtc: true).toLocal();
+      parsedTime =
+          DateTime.fromMillisecondsSinceEpoch(rawTime, isUtc: true).toLocal();
     } else if (rawTime is String) {
       parsedTime = DateTime.tryParse(rawTime)?.toLocal() ?? DateTime.now();
     } else {
@@ -62,6 +66,7 @@ class SyncedNotification {
       timestamp: parsedTime,
       isIncoming: map['isIncoming'] as bool? ?? false,
       isRead: map['isRead'] as bool? ?? false,
+      isDismissed: map['isDismissed'] as bool? ?? false,
     );
   }
 
@@ -76,6 +81,7 @@ class SyncedNotification {
     DateTime? timestamp,
     bool? isIncoming,
     bool? isRead,
+    bool? isDismissed,
   }) {
     return SyncedNotification(
       id: id ?? this.id,
@@ -88,6 +94,7 @@ class SyncedNotification {
       timestamp: timestamp ?? this.timestamp,
       isIncoming: isIncoming ?? this.isIncoming,
       isRead: isRead ?? this.isRead,
+      isDismissed: isDismissed ?? this.isDismissed,
     );
   }
 }

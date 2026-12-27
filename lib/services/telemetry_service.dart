@@ -8,6 +8,7 @@ import 'package:notify_sync/models/pair_models.dart';
 import 'package:notify_sync/services/crypto_service.dart';
 import 'package:notify_sync/services/native_device_bridge.dart';
 import 'package:notify_sync/services/settings_repository.dart';
+import 'package:notify_sync/services/update_service.dart';
 
 class TelemetryService {
   TelemetryService({
@@ -27,6 +28,7 @@ class TelemetryService {
   static const int _lowBatteryThreshold = 20;
   static const Duration _offlineAlertDuration = Duration(minutes: 15);
   static const Duration _staleRingWindow = Duration(seconds: 45);
+  static const Duration _telemetryThrottleWindow = Duration(minutes: 14);
 
   final NativeDeviceBridge _bridge;
   final CryptoService _crypto;
@@ -42,6 +44,8 @@ class TelemetryService {
   DateTime? _lastHandledRing;
   DateTime? _lastHandledStopRing;
   int _ringGeneration = 0;
+  String? _lastUploadedSignature;
+  DateTime? _lastUploadedAt;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _refreshSub;
 
   bool get _firebaseReady => Firebase.apps.isNotEmpty;
@@ -55,6 +59,11 @@ class TelemetryService {
         settings: const InitializationSettings(
           android: AndroidInitializationSettings(_smallIconName),
         ),
+        onDidReceiveNotificationResponse: (response) {
+          if (response.payload == UpdateService.updateNotificationPayload) {
+            UpdateService.notifyUpdateNotificationTapped();
+          }
+        },
       );
       await _localNotifications
           .resolvePlatformSpecificImplementation<
@@ -71,7 +80,10 @@ class TelemetryService {
     } catch (_) {}
   }
 
-  Future<void> uploadMyTelemetry({bool isOnline = true}) async {
+  Future<void> uploadMyTelemetry({
+    bool isOnline = true,
+    bool force = false,
+  }) async {
     final pairId = _settings.getPairIdSync() ?? await _settings.getPairId();
     final myUid = _settings.getMyDeviceIdSync() ??
         (_firebaseReady ? _auth.currentUser?.uid : null);
@@ -80,6 +92,31 @@ class TelemetryService {
 
     final telemetry = await _bridge.getDeviceTelemetry();
     final settings = await _settings.load();
+
+    // Battery optimization: skip redundant Firestore writes when telemetry is unchanged
+    // and last upload happened less than 14 minutes ago (unless force == true).
+    final signature = [
+      telemetry.batteryLevel,
+      telemetry.isCharging,
+      telemetry.chargingType,
+      telemetry.wifiConnected,
+      telemetry.wifiSsid ?? '',
+      telemetry.mobileDataConnected,
+      telemetry.signalLevel,
+      telemetry.simState,
+      telemetry.carrierName,
+      telemetry.ringerMode,
+      settings.deviceName,
+      isOnline,
+    ].join('|');
+
+    final now = DateTime.now();
+    if (!force &&
+        _lastUploadedSignature == signature &&
+        _lastUploadedAt != null &&
+        now.difference(_lastUploadedAt!) < _telemetryThrottleWindow) {
+      return;
+    }
 
     final updateData = <String, dynamic>{
       'deviceId': myUid,
@@ -107,6 +144,9 @@ class TelemetryService {
         .collection('devices')
         .doc(myUid)
         .set(updateData, SetOptions(merge: true));
+
+    _lastUploadedSignature = signature;
+    _lastUploadedAt = now;
   }
 
   void listenForRefreshCommands({
@@ -148,7 +188,7 @@ class TelemetryService {
         if (_lastHandledRefresh == null ||
             requestedAt.isAfter(_lastHandledRefresh!)) {
           _lastHandledRefresh = requestedAt;
-          await uploadMyTelemetry();
+          await uploadMyTelemetry(force: true);
         }
       }
 

@@ -354,4 +354,90 @@ void main() {
       expect(AppLockTimeout.minutes15.label, 'After 15 minutes');
     });
   });
+
+  group('SyncedNotification.isDismissed serialization', () {
+    test('defaults false and round-trips through toMap/fromMap/copyWith', () {
+      final n = SyncedNotification(
+        id: 'n1',
+        senderDeviceId: 'd1',
+        senderDeviceName: 'Phone A',
+        packageName: 'com.whatsapp',
+        appName: 'WhatsApp',
+        title: 'Alice',
+        content: 'Hi',
+        timestamp: DateTime(2026, 12, 27, 19, 0),
+        isIncoming: true,
+      );
+      expect(n.isDismissed, isFalse);
+      expect(n.toMap()['isDismissed'], isFalse);
+
+      final archived = n.copyWith(isDismissed: true);
+      expect(archived.isDismissed, isTrue);
+
+      final restored = SyncedNotification.fromMap(archived.toMap());
+      expect(restored.isDismissed, isTrue);
+
+      // Legacy maps without isDismissed default safely to false.
+      final legacyMap = Map<String, dynamic>.from(n.toMap())
+        ..remove('isDismissed');
+      expect(SyncedNotification.fromMap(legacyMap).isDismissed, isFalse);
+    });
+  });
+
+  group('NotificationFilterHelper.groupBy12HourTimeBlocks', () {
+    final now = DateTime(2026, 12, 27, 20, 30);
+
+    SyncedNotification at(String id, DateTime ts) => SyncedNotification(
+          id: id,
+          senderDeviceId: 'd1',
+          senderDeviceName: 'Phone A',
+          packageName: 'com.whatsapp',
+          appName: 'WhatsApp',
+          title: 'T$id',
+          content: 'C$id',
+          timestamp: ts,
+          isIncoming: true,
+        );
+
+    test('groups into strictly 12-hour AM/PM blocks without 24h strings', () {
+      final items = [
+        at('recent', DateTime(2026, 12, 27, 20, 5)), // Last Hour
+        at('evening', DateTime(2026, 12, 27, 18, 15)), // 6:00 PM – 9:00 PM
+        at('afternoon', DateTime(2026, 12, 27, 14, 0)), // 12:00 PM – 3:00 PM
+        at('morning', DateTime(2026, 12, 27, 7, 45)), // 6:00 AM – 9:00 AM
+        at('midnight', DateTime(2026, 12, 27, 1, 10)), // 12:00 AM – 3:00 AM
+        at('yesterday', DateTime(2026, 12, 26, 22, 0)), // Yesterday
+        at('week', DateTime(2026, 12, 23, 10, 0)), // Earlier This Week
+        at('older', DateTime(2026, 12, 10, 9, 0)), // Older
+      ];
+
+      final blocks = NotificationFilterHelper.groupBy12HourTimeBlocks(
+        items,
+        now: now,
+      );
+
+      expect(
+        blocks.map((b) => b.label).toList(),
+        [
+          'New · Last Hour',
+          'Today · 6:00 PM – 9:00 PM',
+          'Today · 12:00 PM – 3:00 PM',
+          'Today · 6:00 AM – 9:00 AM',
+          'Today · 12:00 AM – 3:00 AM',
+          'Yesterday',
+          'Earlier This Week',
+          'Older',
+        ],
+      );
+
+      // Assert zero 24-hour markers (e.g. "18:00", "21:00", "15:00", "00:00").
+      for (final block in blocks) {
+        expect(
+          RegExp(r'\b(1[3-9]|2[0-3]|00):\d{2}\b').hasMatch(block.label),
+          isFalse,
+          reason: 'Block label "${block.label}" must use 12-hour format',
+        );
+      }
+    });
+  });
 }
