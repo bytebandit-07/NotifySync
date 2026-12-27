@@ -65,6 +65,30 @@ class UpdateService {
     return pending;
   }
 
+  /// Initializes notification tap + cold-start launch detection for update
+  /// notifications before [runApp] mounts [HomeShell].
+  static Future<void> initializeNotificationTapHandling({
+    FlutterLocalNotificationsPlugin? localNotifications,
+  }) async {
+    final plugin = localNotifications ?? FlutterLocalNotificationsPlugin();
+    await plugin.initialize(
+      settings: const InitializationSettings(
+        android: AndroidInitializationSettings(_smallIconName),
+      ),
+      onDidReceiveNotificationResponse: (response) {
+        if (response.payload == updateNotificationPayload) {
+          notifyUpdateNotificationTapped();
+        }
+      },
+    );
+    final launchDetails = await plugin.getNotificationAppLaunchDetails();
+    if (launchDetails?.didNotificationLaunchApp == true &&
+        launchDetails?.notificationResponse?.payload ==
+            updateNotificationPayload) {
+      markPendingUpdateLaunch();
+    }
+  }
+
   /// Compares two semver strings (ignoring leading 'v' and build '+N' suffix).
   /// Returns true when [latest] is strictly newer than [current].
   static bool isNewerVersion(String latest, String current) {

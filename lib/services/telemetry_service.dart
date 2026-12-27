@@ -28,7 +28,7 @@ class TelemetryService {
   static const int _lowBatteryThreshold = 20;
   static const Duration _offlineAlertDuration = Duration(minutes: 15);
   static const Duration _staleRingWindow = Duration(seconds: 45);
-  static const Duration _telemetryThrottleWindow = Duration(minutes: 14);
+  static const Duration _telemetryThrottleWindow = Duration(minutes: 7);
 
   final NativeDeviceBridge _bridge;
   final CryptoService _crypto;

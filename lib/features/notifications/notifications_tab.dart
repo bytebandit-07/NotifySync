@@ -20,6 +20,7 @@ class NotificationsTab extends ConsumerStatefulWidget {
 
 class _NotificationsTabState extends ConsumerState<NotificationsTab> {
   final TextEditingController _searchController = TextEditingController();
+  final Set<String> _pendingRemovedIds = <String>{};
   _FeedFilter _filter = _FeedFilter.all;
   String _query = '';
 
@@ -30,9 +31,20 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
   }
 
   Future<void> _archiveNotification(SyncedNotification item) async {
+    setState(() => _pendingRemovedIds.add(item.id));
     final messenger = ScaffoldMessenger.of(context);
     final engine = ref.read(syncEngineProvider);
-    await engine.dismissNotification(item.id, dismissed: true);
+    try {
+      await engine.dismissNotification(item.id, dismissed: true);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _pendingRemovedIds.remove(item.id));
+        messenger.showSnackBar(
+          SnackBar(content: Text('Could not archive notification: $e')),
+        );
+      }
+      return;
+    }
     if (!mounted) return;
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
@@ -41,8 +53,13 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
         content: const Text('Moved to History'),
         action: SnackBarAction(
           label: 'Undo',
-          onPressed: () {
-            engine.dismissNotification(item.id, dismissed: false);
+          onPressed: () async {
+            if (mounted) {
+              setState(() => _pendingRemovedIds.remove(item.id));
+            }
+            try {
+              await engine.dismissNotification(item.id, dismissed: false);
+            } catch (_) {}
           },
         ),
       ),
@@ -89,8 +106,10 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
   Widget build(BuildContext context) {
     final bento = context.bento;
     final feedAsync = ref.watch(notificationFeedProvider);
-    final hasActive =
-        feedAsync.valueOrNull?.any((n) => !n.isDismissed) ?? false;
+    final hasActive = feedAsync.valueOrNull?.any(
+          (n) => !n.isDismissed && !_pendingRemovedIds.contains(n.id),
+        ) ??
+        false;
 
     return Scaffold(
       backgroundColor: bento.bg,
@@ -208,8 +227,13 @@ class _NotificationsTabState extends ConsumerState<NotificationsTab> {
             Expanded(
               child: feedAsync.when(
                 data: (allItems) {
-                  final activeItems =
-                      allItems.where((item) => !item.isDismissed).toList();
+                  final activeItems = allItems
+                      .where(
+                        (item) =>
+                            !item.isDismissed &&
+                            !_pendingRemovedIds.contains(item.id),
+                      )
+                      .toList();
                   final filtered = _applyFilters(activeItems);
                   return RefreshIndicator(
                     color: bento.blueBright,

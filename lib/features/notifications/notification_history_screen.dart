@@ -11,6 +11,28 @@ import 'package:notify_sync/services/sync_engine.dart';
 
 enum _HistoryFilter { all, fromPeer, sentByMe }
 
+sealed class _HistoryEntry {
+  const _HistoryEntry();
+}
+
+class _HistoryHeaderEntry extends _HistoryEntry {
+  final String label;
+  final int count;
+  final bool isFirst;
+
+  const _HistoryHeaderEntry({
+    required this.label,
+    required this.count,
+    required this.isFirst,
+  });
+}
+
+class _HistoryItemEntry extends _HistoryEntry {
+  final SyncedNotification item;
+
+  const _HistoryItemEntry(this.item);
+}
+
 class NotificationHistoryScreen extends ConsumerStatefulWidget {
   const NotificationHistoryScreen({super.key});
 
@@ -22,6 +44,7 @@ class NotificationHistoryScreen extends ConsumerStatefulWidget {
 class _NotificationHistoryScreenState
     extends ConsumerState<NotificationHistoryScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final Set<String> _pendingRemovedIds = <String>{};
   _HistoryFilter _filter = _HistoryFilter.all;
   String _query = '';
 
@@ -100,6 +123,7 @@ class _NotificationHistoryScreenState
   }
 
   Future<void> _deleteItem(SyncedNotification item) async {
+    setState(() => _pendingRemovedIds.add(item.id));
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref
@@ -107,6 +131,7 @@ class _NotificationHistoryScreenState
           .deleteNotificationPermanently(item.id, deleteFromCloud: true);
     } catch (e) {
       if (!mounted) return;
+      setState(() => _pendingRemovedIds.remove(item.id));
       messenger.showSnackBar(
         SnackBar(content: Text('Could not delete notification: $e')),
       );
@@ -201,7 +226,10 @@ class _NotificationHistoryScreenState
           Expanded(
             child: feedAsync.when(
               data: (allItems) {
-                final filtered = _applyFilters(allItems);
+                final visibleItems = allItems
+                    .where((item) => !_pendingRemovedIds.contains(item.id))
+                    .toList();
+                final filtered = _applyFilters(visibleItems);
                 if (filtered.isEmpty) {
                   return ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -214,7 +242,7 @@ class _NotificationHistoryScreenState
                       ),
                       const Gap(12),
                       Text(
-                        allItems.isEmpty
+                        visibleItems.isEmpty
                             ? 'No notification history yet'
                             : 'No history items match your filter',
                         textAlign: TextAlign.center,
@@ -230,6 +258,20 @@ class _NotificationHistoryScreenState
 
                 final blocks =
                     NotificationFilterHelper.groupBy12HourTimeBlocks(filtered);
+                final entries = <_HistoryEntry>[];
+                for (var b = 0; b < blocks.length; b++) {
+                  final block = blocks[b];
+                  entries.add(
+                    _HistoryHeaderEntry(
+                      label: block.label,
+                      count: block.items.length,
+                      isFirst: b == 0,
+                    ),
+                  );
+                  for (final item in block.items) {
+                    entries.add(_HistoryItemEntry(item));
+                  }
+                }
 
                 return RefreshIndicator(
                   color: bento.blueBright,
@@ -240,77 +282,72 @@ class _NotificationHistoryScreenState
                   },
                   child: ListView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 2, 16, 32),
-                    itemCount: blocks.length,
-                    itemBuilder: (context, blockIndex) {
-                      final block = blocks[blockIndex];
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              2,
-                              blockIndex == 0 ? 4 : 18,
-                              2,
-                              10,
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    block.label,
-                                    style: TextStyle(
-                                      color: bento.textPrimary,
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: -0.1,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const Gap(8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: bento.cardAlt,
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(color: bento.border),
-                                  ),
-                                  child: Text(
-                                    '${block.items.length}',
-                                    style: TextStyle(
-                                      color: bento.textSecondary,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                    itemCount: entries.length,
+                    itemBuilder: (context, index) {
+                      final entry = entries[index];
+                      if (entry is _HistoryHeaderEntry) {
+                        return Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            2,
+                            entry.isFirst ? 4 : 18,
+                            2,
+                            10,
                           ),
-                          for (var i = 0; i < block.items.length; i++) ...[
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: Dismissible(
-                                key: ValueKey('history_${block.items[i].id}'),
-                                direction: DismissDirection.horizontal,
-                                background: _DeleteReveal(
-                                  alignment: Alignment.centerLeft,
-                                  color: bento.red,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  entry.label,
+                                  style: TextStyle(
+                                    color: bento.textPrimary,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.1,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                secondaryBackground: _DeleteReveal(
-                                  alignment: Alignment.centerRight,
-                                  color: bento.red,
-                                ),
-                                onDismissed: (_) =>
-                                    _deleteItem(block.items[i]),
-                                child: _HistoryCard(item: block.items[i]),
                               ),
-                            ),
-                          ],
-                        ],
+                              const Gap(8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: bento.cardAlt,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: bento.border),
+                                ),
+                                child: Text(
+                                  '${entry.count}',
+                                  style: TextStyle(
+                                    color: bento.textSecondary,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+                      final item = (entry as _HistoryItemEntry).item;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Dismissible(
+                          key: ValueKey('history_${item.id}'),
+                          direction: DismissDirection.horizontal,
+                          background: _DeleteReveal(
+                            alignment: Alignment.centerLeft,
+                            color: bento.red,
+                          ),
+                          secondaryBackground: _DeleteReveal(
+                            alignment: Alignment.centerRight,
+                            color: bento.red,
+                          ),
+                          onDismissed: (_) => _deleteItem(item),
+                          child: _HistoryCard(item: item),
+                        ),
                       );
                     },
                   ),

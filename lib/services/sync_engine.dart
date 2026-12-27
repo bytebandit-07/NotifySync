@@ -153,8 +153,10 @@ class NotificationFilterHelper {
     if (items.isEmpty) return const [];
     final reference = (now ?? DateTime.now()).toLocal();
     final todayStart = DateTime(reference.year, reference.month, reference.day);
-    final yesterdayStart = todayStart.subtract(const Duration(days: 1));
-    final weekStart = todayStart.subtract(const Duration(days: 7));
+    final yesterdayStart =
+        DateTime(reference.year, reference.month, reference.day - 1);
+    final weekStart =
+        DateTime(reference.year, reference.month, reference.day - 7);
 
     final sorted = List<SyncedNotification>.from(items)
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
@@ -219,6 +221,8 @@ class SyncEngine {
 
   static const String notificationsBoxName = 'notifications';
   static const String _logsKey = 'items';
+  static const String _deletedIdsKey = 'deleted_ids';
+  static const int _maxDeletedTombstones = 500;
   static const String _popupSoundChannelId = 'notifysync_incoming_sound_v2';
   static const String _popupSilentChannelId = 'notifysync_incoming_silent_v2';
   static const String _smallIconName = 'ic_stat_notifysync';
@@ -321,6 +325,36 @@ class SyncEngine {
     return items;
   }
 
+  Future<Set<String>> _loadDeletedIds() async {
+    final box = await _openBox();
+    final raw = box.get(_deletedIdsKey, defaultValue: const <dynamic>[]);
+    if (raw is! List) return <String>{};
+    return raw.map((e) => e.toString()).toSet();
+  }
+
+  Future<void> _addDeletedTombstones(Iterable<String> ids) async {
+    final box = await _openBox();
+    final raw = box.get(_deletedIdsKey, defaultValue: const <dynamic>[]);
+    final list = raw is List
+        ? raw.map((e) => e.toString()).toList()
+        : <String>[];
+    for (final id in ids) {
+      if (id.isEmpty) continue;
+      list.remove(id);
+      list.add(id);
+    }
+    if (list.length > _maxDeletedTombstones) {
+      list.removeRange(0, list.length - _maxDeletedTombstones);
+    }
+    await box.put(_deletedIdsKey, list);
+  }
+
+  Future<bool> _isDeletedTombstone(String id) async {
+    if (id.isEmpty) return false;
+    final deleted = await _loadDeletedIds();
+    return deleted.contains(id);
+  }
+
   Future<void> _saveLocalHistory(List<SyncedNotification> items) async {
     final box = await _openBox();
     await box.put(_logsKey, items.map((e) => e.toMap()).toList());
@@ -329,6 +363,7 @@ class SyncEngine {
 
   Future<void> mergeSyncedNotification(SyncedNotification notification) {
     return _runSerialized(() async {
+      if (await _isDeletedTombstone(notification.id)) return;
       final items = List<SyncedNotification>.from(await loadLocalHistory());
       if (items.any((e) => e.id == notification.id)) return;
       items.insert(0, notification);
@@ -354,8 +389,12 @@ class SyncEngine {
     return _runSerialized(() => _saveLocalHistory(const []));
   }
 
-  Future<void> dismissNotification(String id, {bool dismissed = true}) {
-    return _runSerialized(() async {
+  Future<void> dismissNotification(
+    String id, {
+    bool dismissed = true,
+    bool broadcast = true,
+  }) async {
+    await _runSerialized(() async {
       final items = List<SyncedNotification>.from(await loadLocalHistory());
       var changed = false;
       for (var i = 0; i < items.length; i++) {
@@ -369,10 +408,18 @@ class SyncEngine {
         await _saveLocalHistory(items);
       }
     });
+    if (broadcast) {
+      try {
+        FlutterBackgroundService().invoke(
+          'notificationDismissed',
+          {'id': id, 'dismissed': dismissed},
+        );
+      } catch (_) {}
+    }
   }
 
-  Future<void> dismissAllActive() {
-    return _runSerialized(() async {
+  Future<void> dismissAllActive({bool broadcast = true}) async {
+    await _runSerialized(() async {
       final items = List<SyncedNotification>.from(await loadLocalHistory());
       var changed = false;
       for (var i = 0; i < items.length; i++) {
@@ -385,17 +432,30 @@ class SyncEngine {
         await _saveLocalHistory(items);
       }
     });
+    if (broadcast) {
+      try {
+        FlutterBackgroundService().invoke('allActiveDismissed');
+      } catch (_) {}
+    }
   }
 
   Future<void> deleteNotificationPermanently(
     String id, {
     bool deleteFromCloud = false,
+    bool broadcast = true,
   }) async {
     await _runSerialized(() async {
+      await _addDeletedTombstones([id]);
       final items = List<SyncedNotification>.from(await loadLocalHistory());
       items.removeWhere((item) => item.id == id);
       await _saveLocalHistory(items);
     });
+
+    if (broadcast) {
+      try {
+        FlutterBackgroundService().invoke('notificationDeleted', {'id': id});
+      } catch (_) {}
+    }
 
     if (!deleteFromCloud) return;
     final pairId = _settings.getPairIdSync() ?? await _settings.getPairId();
@@ -476,7 +536,10 @@ class SyncEngine {
       return null;
     }
 
+    if (await _isDeletedTombstone(docId)) return null;
+
     final added = await _runSerialized(() async {
+      if (await _isDeletedTombstone(decodedNotification.id)) return false;
       final current = List<SyncedNotification>.from(await loadLocalHistory());
       if (current.any((item) => item.id == decodedNotification.id)) {
         return false;
@@ -664,7 +727,13 @@ class SyncEngine {
   }
 
   Future<void> clearHistory({bool clearCloud = true}) async {
-    await clearLocalHistoryOnly();
+    await _runSerialized(() async {
+      final current = await loadLocalHistory();
+      if (current.isNotEmpty) {
+        await _addDeletedTombstones(current.map((e) => e.id));
+      }
+      await _saveLocalHistory(const []);
+    });
     try {
       FlutterBackgroundService().invoke('historyCleared');
     } catch (_) {

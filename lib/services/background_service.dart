@@ -235,11 +235,39 @@ void onStart(ServiceInstance service) async {
     await syncEngine.clearLocalHistoryOnly();
   });
 
+  // Mirror single-item archive/undo, clear-feed, and permanent delete events from UI isolate.
+  service.on('notificationDismissed').listen((event) async {
+    final id = event?['id'] as String?;
+    final dismissed = event?['dismissed'] as bool? ?? true;
+    if (id != null && id.isNotEmpty) {
+      await syncEngine.dismissNotification(
+        id,
+        dismissed: dismissed,
+        broadcast: false,
+      );
+    }
+  });
+
+  service.on('allActiveDismissed').listen((_) async {
+    await syncEngine.dismissAllActive(broadcast: false);
+  });
+
+  service.on('notificationDeleted').listen((event) async {
+    final id = event?['id'] as String?;
+    if (id != null && id.isNotEmpty) {
+      await syncEngine.deleteNotificationPermanently(
+        id,
+        deleteFromCloud: false,
+        broadcast: false,
+      );
+    }
+  });
+
   syncPairListeners();
   unawaited(telemetryService.uploadMyTelemetry());
 
-  // Periodic telemetry heartbeat (every 15 minutes for better battery life).
-  heartbeatTimer = Timer.periodic(const Duration(minutes: 15), (_) {
+  // Periodic telemetry heartbeat (every 8 minutes — safely within 10m online window).
+  heartbeatTimer = Timer.periodic(const Duration(minutes: 8), (_) {
     unawaited(telemetryService.uploadMyTelemetry());
     syncPairListeners();
   });

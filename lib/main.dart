@@ -11,6 +11,7 @@ import 'package:notify_sync/features/pairing/pairing_screen.dart';
 import 'package:notify_sync/models/device_role_mode.dart';
 import 'package:notify_sync/services/app_providers.dart';
 import 'package:notify_sync/services/background_service.dart';
+import 'package:notify_sync/services/update_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,6 +31,12 @@ Future<void> main() async {
     await initializeService();
   } catch (e) {
     debugPrint('NotifySync: Background service init failed: $e');
+  }
+
+  try {
+    await UpdateService.initializeNotificationTapHandling();
+  } catch (e) {
+    debugPrint('NotifySync: Update notification handler init failed: $e');
   }
 
   runApp(const ProviderScope(child: NotifySyncApp()));
