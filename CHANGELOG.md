@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Professional `README.md` documenting the problem, solution, E2EE architecture, and setup steps.
-- `LICENSE` (MIT), `CHANGELOG.md`, `CONTRIBUTING.md`, and `SECURITY.md`.
+- `LICENSE` (GNU GPLv3), `CHANGELOG.md`, `CONTRIBUTING.md`, and `SECURITY.md`.
 - `android/key.properties.example` template for Android release signing.
 - GitHub Actions CI workflow (`.github/workflows/ci.yml`) running `flutter analyze` and `flutter test`.
 - GitHub issue templates (bug report, feature request) and pull request template.

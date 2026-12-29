@@ -6,7 +6,7 @@
 [![Release](https://img.shields.io/badge/release-v2.2.0-blue.svg)](https://github.com/bytebandit-07/NotifySync/releases)
 [![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.10.0-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-%3E%3D3.10.0-0175C2?logo=dart&logoColor=white)](https://dart.dev)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 ---
 
@@ -176,7 +176,7 @@ flutter test
 - [Changelog](CHANGELOG.md) — Release history from `v2.0.0` through `v2.2.0`
 - [Contributing Guide](CONTRIBUTING.md) — Branching, Conventional Commits, and PR expectations
 - [Security Policy](SECURITY.md) — Threat model and vulnerability reporting process
-- [License](LICENSE) — MIT License
+- [License](LICENSE) — GNU General Public License v3.0 (GPLv3)
 
 ---
 
