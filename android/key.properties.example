@@ -1,0 +1,6 @@
+# Copy this file to `android/key.properties` and fill in your real signing credentials.
+# NEVER commit `android/key.properties` or any `.jks` / `.keystore` file.
+storePassword=YOUR_STORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=YOUR_KEY_ALIAS
+storeFile=../keystore/notifysync-release.jks

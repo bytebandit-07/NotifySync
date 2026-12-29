@@ -41,6 +41,7 @@ app.*.map.json
 /android/app/release
 android/local.properties
 android/.gradle/
+android/build/
 ios/.generated/
 
 # Firebase credentials (never commit project keys)
@@ -50,3 +51,11 @@ ios/Runner/GoogleService-Info.plist
 # Release signing secrets (never commit keystore or passwords)
 android/key.properties
 android/keystore/
+**/*.jks
+**/*.keystore
+**/*.p12
+
+# Environment variables
+.env
+.env.*
+!.env.example
